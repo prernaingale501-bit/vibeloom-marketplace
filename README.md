@@ -2,6 +2,10 @@
 
 Built with **React.js**, **Vite**, **Tailwind CSS**, and **Supabase (PostgreSQL, Auth, Storage & RLS)** with **Razorpay** and **COD** checkout support.
 
+## Live Site
+
+Visit the public site: [VIBE // LOOM](https://prernaingale501-bit.github.io/vibeloom-marketplace/).
+
 ## Local Setup
 
 1. Install dependencies:
