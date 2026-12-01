@@ -1991,16 +1991,32 @@ export default function VibeLoomMarketplace() {
                   const p = products.find((item) => item.id === pid);
                   if (!p) return null;
                   return (
-                    <div key={pid} className="bg-white rounded-2xl p-4 border border-purple-100 flex items-center justify-between gap-3">
-                      <div>
-                        <div className="text-[11px] font-bold text-[#6C3CE9]">{p.brand}</div>
-                        <div className="font-bold text-sm">{p.title}</div>
-                        <div className="font-black text-sm mt-1">₹{p.price.toLocaleString('en-IN')}</div>
+                    <div key={pid} className="bg-white rounded-2xl p-4 border border-purple-100">
+                      <div className="flex items-center gap-3">
+                        {PRODUCT_IMAGES[p.id] ? (
+                          <img
+                            src={PRODUCT_IMAGES[p.id]}
+                            alt={p.title}
+                            className="h-24 w-20 shrink-0 rounded-xl object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div
+                            role="img"
+                            aria-label={`${p.title} image unavailable`}
+                            className="h-24 w-20 shrink-0 rounded-xl bg-purple-50"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold text-[#6C3CE9]">{p.brand}</div>
+                          <div className="font-bold text-sm line-clamp-2">{p.title}</div>
+                          <div className="font-black text-sm mt-1">₹{p.price.toLocaleString('en-IN')}</div>
+                        </div>
                       </div>
-                      <div className="flex flex-col gap-1.5">
+                      <div className="flex gap-2 mt-3">
                         <button
                           onClick={() => addToCart(p)}
-                          className="px-3 py-1.5 rounded-xl bg-[#6C3CE9] text-white text-xs font-bold"
+                          className="flex-1 px-3 py-1.5 rounded-xl bg-[#6C3CE9] text-white text-xs font-bold"
                         >
                           Move to Bag
                         </button>

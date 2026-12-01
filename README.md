@@ -6,6 +6,10 @@ Built with **React.js**, **Vite**, **Tailwind CSS**, and **Supabase (PostgreSQL,
 
 Visit the public site: [VIBE // LOOM](https://prernaingale501-bit.github.io/vibeloom-marketplace/).
 
+This repository is published as a GitHub Pages project site, so it runs under
+`/vibeloom-marketplace/`. The account root URL (`https://prernaingale501-bit.github.io/`)
+can only serve a separate repository named `prernaingale501-bit.github.io`.
+
 ## Local Setup
 
 1. Install dependencies:
