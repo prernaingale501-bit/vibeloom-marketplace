@@ -328,6 +328,20 @@ const INITIAL_PRODUCTS = [
   },
 ];
 
+// Curated product photography for the demo catalog. Keeping the URLs here makes
+// it easy to replace them with vendor supplied images when the catalog is wired
+// to persistent storage.
+const PRODUCT_IMAGES = {
+  p1: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&w=900&q=85',
+  p2: 'https://images.unsplash.com/photo-1556821840-3a63f95609a7?auto=format&fit=crop&w=900&q=85',
+  p3: 'https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&w=900&q=85',
+  p4: 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=900&q=85',
+  p5: 'https://images.unsplash.com/photo-1506629905607-d9a9d5e9f6f7?auto=format&fit=crop&w=900&q=85',
+  p6: 'https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&w=900&q=85',
+  p7: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=900&q=85',
+  p8: 'https://images.unsplash.com/photo-1598033129183-c4f50c736f10?auto=format&fit=crop&w=900&q=85',
+};
+
 const INITIAL_COUPONS = [
   { code: 'FIRST30', discountType: 'percent', value: 30, minOrder: 1999, maxDiscount: 1200, active: true },
   { code: 'FLAT500', discountType: 'flat', value: 500, minOrder: 1799, maxDiscount: 500, active: true },
@@ -1637,8 +1651,16 @@ export default function VibeLoomMarketplace() {
                       className="group bg-white rounded-2xl border border-purple-100 overflow-hidden shadow-sm hover:shadow-md transition flex flex-col justify-between"
                     >
                       <div>
-                        {/* Visual Fashion Swatch Header */}
-                        <div className={`h-44 bg-gradient-to-br ${prod.swatchBg} p-4 relative flex flex-col justify-between text-white`}>
+                        {/* Product photography */}
+                        <div className={`h-56 bg-gradient-to-br ${prod.swatchBg} relative overflow-hidden text-white`}>
+                          <img
+                            src={PRODUCT_IMAGES[prod.id]}
+                            alt={prod.title}
+                            loading="lazy"
+                            className="absolute inset-0 w-full h-full object-cover transition duration-500 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-black/25" />
+                          <div className="absolute inset-0 p-4 flex flex-col justify-between">
                           <div className="flex items-center justify-between">
                             <span className="bg-white/20 backdrop-blur text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full">
                               {prod.badge}
@@ -1679,6 +1701,7 @@ export default function VibeLoomMarketplace() {
                               <Star className="w-3 h-3 fill-[#FFB547] text-[#FFB547]" />
                               {prod.rating} ({prod.reviews})
                             </span>
+                          </div>
                           </div>
                         </div>
 
@@ -1808,7 +1831,7 @@ export default function VibeLoomMarketplace() {
                       className="bg-white rounded-xl p-3 border border-purple-100 flex flex-col justify-between"
                     >
                       <div>
-                        <div className={`h-16 rounded-lg bg-gradient-to-r ${p.swatchBg} mb-2`} />
+                    <img src={PRODUCT_IMAGES[p.id]} alt={p.title} className="h-16 w-full rounded-lg object-cover mb-2" loading="lazy" />
                         <div className="text-[10px] font-bold text-[#6C3CE9]">{p.brand}</div>
                         <div className="text-xs font-bold line-clamp-1">{p.title}</div>
                       </div>
@@ -3187,6 +3210,12 @@ export default function VibeLoomMarketplace() {
 function ProductRowCard({ product, onAdd, onWish, isWished }) {
   return (
     <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#FAF9FC] border border-purple-100">
+      <img
+        src={PRODUCT_IMAGES[product.id]}
+        alt={product.title}
+        loading="lazy"
+        className="w-16 h-16 rounded-xl object-cover shrink-0"
+      />
       <div className="min-w-0">
         <div className="text-[11px] font-bold text-[#6C3CE9]">{product.brand}</div>
         <div className="text-sm font-bold truncate">{product.title}</div>
