@@ -25,5 +25,13 @@ can only serve a separate repository named `prernaingale501-bit.github.io`.
    npm run build
    ```
 
+## Browser caching
+
+Production builds register a service worker that keeps the app shell and versioned static assets available for repeat visits and offline reloads. Public product, category, and latest-arrival API responses are cached in the browser for 2, 10, and 5 minutes respectively, with a one-day offline fallback. Cache entries are capped and cleared after successful API changes. Authenticated account, cart, address, and order responses are never stored in the public cache.
+
+## Role portals
+
+The customer storefront is the base URL. Vendor and admin portals are opened directly at `/vendor` and `/admin`; those routes require a matching API-authenticated role. GitHub Pages uses the included `404.html` route fallback for these paths.
+
 ## Supabase RLS
 See `supabase/schema.sql` for sample tables and Row Level Security policies enforcing that only approved vendors can publish products.

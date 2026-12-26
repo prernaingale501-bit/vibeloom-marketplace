@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { api, getSession, saveSession, clearSession, normalizeProduct, normalizeCategory, normalizeUser, unwrap } from './api';
 import {
   Search,
   ShoppingBag,
@@ -14,8 +15,6 @@ import {
   CheckCircle2,
   Clock,
   ShieldCheck,
-  Store,
-  LayoutDashboard,
   Plus,
   Trash2,
   Package,
@@ -41,19 +40,19 @@ import {
 // INITIAL DATA & RLS POLICY DEFINITIONS
 // ==========================================
 const INITIAL_ANNOUNCEMENTS = [
-  '⚡ Festive Luxe Edit: Extra 30% OFF on orders above ₹2,499 — Code: FIRST30',
-  '✨ Free Express Delivery & Easy 14-Day Returns across India',
-  '🛍️ Verified Independent Designers & Handloom Studios — 100% Authentic',
+  'Discover new styles from independent fashion vendors',
+  'Secure checkout and order tracking through VibeLoom',
+  'Browse the latest products in the VibeLoom marketplace',
 ];
 
 const INITIAL_BANNERS = [
   {
     id: 'b1',
-    badge: 'AUTUMN / WINTER COLLECTION',
+    badge: 'CURATED COLLECTION',
     title: 'Sculpted Silhouettes & Modern Loom',
     subtitle: 'Curated contemporary edits from verified independent fashion houses with instant style comparison.',
     cta: 'Shop New Arrivals',
-    discountText: 'Up to 45% OFF',
+    discountText: 'Explore the latest',
     bgGradient: 'from-[#6C3CE9] via-[#5329C4] to-[#2B136B]',
     accentColor: '#FFB547',
     active: true,
@@ -61,11 +60,11 @@ const INITIAL_BANNERS = [
   },
   {
     id: 'b2',
-    badge: 'LIMITED FLASH DROP',
+    badge: 'NEW SEASON',
     title: 'Streetwear & Tailored Essentials',
     subtitle: 'Heavyweight organic cottons, linen co-ords, and statement accessories.',
     cta: 'Explore Flash Deals',
-    discountText: 'Flat ₹500 OFF on ₹1,999+',
+    discountText: 'Fresh vendor collections',
     bgGradient: 'from-[#222222] via-[#3A236E] to-[#6C3CE9]',
     accentColor: '#FFB547',
     active: true,
@@ -384,33 +383,58 @@ const INITIAL_ORDERS = [
 // ==========================================
 // MAIN MARKETPLACE APPLICATION
 // ==========================================
+function panelFromPath(path) {
+  const lastSegment = path.replace(/\/+$/, '').split('/').pop();
+  if (lastSegment === 'admin') return 'admin_hub';
+  if (lastSegment === 'vendor') return 'vendor_hub';
+  return null;
+}
+
+function panelFromLocation() {
+  const forwardedPath = new URLSearchParams(window.location.search).get('route');
+  return panelFromPath(forwardedPath || window.location.pathname);
+}
+
+function appBasePath() {
+  let path = window.location.pathname;
+  if (/\/(admin|vendor)\/?$/.test(path)) path = path.replace(/(admin|vendor)\/?$/, '');
+  else if (/\/index\.html$/.test(path)) path = path.replace(/index\.html$/, '');
+  if (!path.endsWith('/')) path += '/';
+  return path || '/';
+}
+
+function navigatePanel(panel, replace = false) {
+  const destination = `${appBasePath()}${panel === 'admin_hub' ? 'admin' : panel === 'vendor_hub' ? 'vendor' : ''}`;
+  window.history[replace ? 'replaceState' : 'pushState']({}, '', destination);
+}
+
 export default function VibeLoomMarketplace() {
   // Active Auth Role & Session State (Simulates Supabase Auth + RLS Context)
-  const [authUser, setAuthUser] = useState({
-    id: 'usr-cust-01',
-    name: 'Aarav Mehta',
-    email: 'aarav.mehta@example.com',
-    role: 'customer', // 'customer' | 'vendor' | 'admin'
-    vendorId: 'v1',
-  });
+  const [storedSession] = useState(getSession);
+  const [authUser, setAuthUser] = useState(storedSession.user || { id: '', name: 'Guest', email: '', role: 'guest', vendorId: '' });
+  const [authToken, setAuthToken] = useState(storedSession.token);
+  const [apiError, setApiError] = useState('');
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
   const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', role: 'customer' });
 
   // Active Top-Level Portal View
-  const [activePortal, setActivePortal] = useState('storefront'); // 'storefront' | 'customer_hub' | 'vendor_hub' | 'admin_hub'
+  const [activePortal, setActivePortal] = useState(() => panelFromLocation() || 'storefront'); // 'storefront' | 'customer_hub' | 'vendor_hub' | 'admin_hub'
 
   // Core Marketplace State
   const [announcements] = useState(INITIAL_ANNOUNCEMENTS);
   const [tickerIdx, setTickerIdx] = useState(0);
   const [banners, setBanners] = useState(INITIAL_BANNERS);
   const [heroIdx, setHeroIdx] = useState(0);
-  const [categories, setCategories] = useState(INITIAL_CATEGORIES);
-  const [brands, setBrands] = useState(INITIAL_BRANDS);
-  const [vendors, setVendors] = useState(INITIAL_VENDORS);
-  const [products, setProducts] = useState(INITIAL_PRODUCTS);
-  const [coupons, setCoupons] = useState(INITIAL_COUPONS);
-  const [orders, setOrders] = useState(INITIAL_ORDERS);
+  const [categories, setCategories] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [vendors, setVendors] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [coupons, setCoupons] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [vendorDashboard, setVendorDashboard] = useState(null);
+  const [adminDashboard, setAdminDashboard] = useState(null);
 
   // Customer Shopping State
   const [searchQuery, setSearchQuery] = useState('');
@@ -423,29 +447,23 @@ export default function VibeLoomMarketplace() {
   const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
   const [activeMegaMenu, setActiveMegaMenu] = useState(null);
 
-  const [wishlist, setWishlist] = useState(['p1', 'p3']);
-  const [compareIds, setCompareIds] = useState(['p1', 'p2']);
+  const [wishlist, setWishlist] = useState([]);
+  const [compareIds, setCompareIds] = useState([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [recentlyViewed, setRecentlyViewed] = useState(['p1', 'p2', 'p6']);
 
-  const [cart, setCart] = useState([
-    { productId: 'p1', size: 'M', color: 'Amethyst', qty: 1 },
-  ]);
+  const [cart, setCart] = useState([]);
   const [showCartDrawer, setShowCartDrawer] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [checkoutQuote, setCheckoutQuote] = useState(null);
   const [couponError, setCouponError] = useState('');
 
   // Checkout Modal State
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState('razorpay'); // 'razorpay' | 'cod'
-  const [razorpayMethod, setRazorpayMethod] = useState('UPI');
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
   const [shippingAddress, setShippingAddress] = useState({
-    fullName: 'Aarav Mehta',
-    phone: '+91 98201 44510',
-    addressLine: '402, Crest Residency, Bandra West',
-    city: 'Mumbai',
-    pincode: '400050',
+    fullName: '', phone: '', addressLine: '', city: '', state: '', pincode: '',
   });
   const [orderSuccessToast, setOrderSuccessToast] = useState(null);
 
@@ -484,6 +502,142 @@ export default function VibeLoomMarketplace() {
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newBrandName, setNewBrandName] = useState('');
 
+  const loadCatalog = async () => {
+    setLoadingCatalog(true);
+    try {
+      const results = await Promise.allSettled([
+        api('/products?per_page=50', { auth: false }),
+        api('/categories', { auth: false }),
+        api('/latest-arrivals?per_page=8', { auth: false }),
+      ]);
+      const [productResult, categoryResult, arrivalsResult] = results;
+      if (productResult.status === 'rejected') throw productResult.reason;
+      const list = asList(unwrap(productResult.value));
+      const arrivals = arrivalsResult.status === 'fulfilled' ? asList(unwrap(arrivalsResult.value)) : [];
+      const arrivalIds = new Set(arrivals.map((p) => String(p.id)));
+      const normalizedProducts = list.map((p) => ({ ...normalizeProduct(p), isNew: p.is_new === true || arrivalIds.has(String(p.id)) }));
+      setProducts(normalizedProducts);
+      setBrands([...new Map(normalizedProducts.map((p) => [p.brand, { id: p.vendorId || p.brand, name: p.brand, origin: p.vendor?.city || p.vendor?.state || 'Independent label', rating: p.rating || 0, tagline: p.vendor?.description || 'Independent marketplace designer' }])).values()]);
+      setVendors([...new Map(normalizedProducts.filter((p) => p.vendorId).map((p) => [p.vendorId, normalizeVendor(p.vendor || { id: p.vendorId, business_name: p.brand, status: 'approved' })])).values()]);
+      if (categoryResult.status === 'fulfilled') {
+        const normalized = asList(unwrap(categoryResult.value)).map(normalizeCategory);
+        setCategories(normalized);
+        if (normalized.length) setNewProductForm((prev) => ({ ...prev, category: normalized.some((item) => item.name === prev.category) ? prev.category : normalized[0].name }));
+      }
+    } catch (error) {
+      setApiError(error.message || 'Marketplace API is unavailable.');
+    } finally { setLoadingCatalog(false); }
+  };
+
+  useEffect(() => {
+    if (authUser.role === 'admin' || authUser.role === 'vendor') return undefined;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      const params = new URLSearchParams({ per_page: '50' });
+      const query = searchQuery.trim();
+      if (query) params.set('search', query);
+      const category = categories.find((item) => item.name === selectedCategory);
+      if (category?.slug) params.set('category', category.slug);
+      if (maxPrice < 5000) params.set('max_price', String(maxPrice));
+      if (minRating > 0) params.set('min_rating', String(minRating));
+      try { const result = unwrap(await api(`/products?${params}`, { auth: false })); if (active && Array.isArray(result)) setProducts(result.map(normalizeProduct)); }
+      catch (error) { if (active) setApiError(error.message || 'Unable to search products.'); }
+    }, 250);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [searchQuery, selectedCategory, maxPrice, minRating, categories, authUser.role]);
+
+  const loadRoleData = async (user = authUser) => {
+    if (!user) return;
+    try {
+      if (user.role === 'customer') {
+        const [cartResult, orderResult, wishResult, addressResult] = await Promise.allSettled([
+          api('/cart'), api('/orders'), api('/wishlist/ids'), api('/addresses'),
+        ]);
+        if (cartResult.status === 'fulfilled') {
+          const data = unwrap(cartResult.value) || {};
+          setCart((data.items || []).map((item) => {
+            const rawProduct = item.product || products.find((p) => String(p.id) === String(item.product_id)) || {};
+            return { productId: String(item.product_id || rawProduct.id || ''), itemId: item.id, qty: Number(item.quantity || 1), size: item.variant_size || item.product?.variant_size || '', color: item.variant_color || item.product?.variant_color || '', variantLabel: item.variant_label || '', product: rawProduct.id ? normalizeProduct(rawProduct) : null };
+          }).filter((item) => item.productId && item.productId !== 'undefined'));
+        }
+        if (orderResult.status === 'fulfilled') setOrders(asList(unwrap(orderResult.value)).map(normalizeOrder));
+        if (wishResult.status === 'fulfilled') setWishlist(asList(unwrap(wishResult.value)).map((item) => String(typeof item === 'object' ? item.product_id || item.id : item)));
+        if (addressResult.status === 'fulfilled') {
+          const addresses = asList(unwrap(addressResult.value));
+          const address = addresses.find((item) => item.is_default) || addresses[0];
+          if (address) setShippingAddress({ fullName: address.full_name || '', phone: address.phone || '', addressLine: address.address_line1 || '', city: address.city || '', state: address.state || '', pincode: address.postal_code || '' });
+        }
+      } else if (user.role === 'vendor') {
+        const [productResult, orderResult, dashboardResult] = await Promise.all([api('/vendor/products'), api('/vendor/orders'), api('/vendor/dashboard?range=30d')]);
+        setProducts(asList(unwrap(productResult)).map(normalizeProduct));
+        setOrders(asList(unwrap(orderResult)).map(normalizeOrder));
+        setVendorDashboard(unwrap(dashboardResult));
+      } else if (user.role === 'admin') {
+        const [productResult, vendorResult, orderResult, couponResult, categoryResult, dashboardResult] = await Promise.all([api('/admin/products'), api('/admin/vendors'), api('/admin/orders'), api('/admin/coupons'), api('/admin/categories'), api('/admin/dashboard')]);
+        setProducts(asList(unwrap(productResult)).map(normalizeProduct));
+        setVendors(asList(unwrap(vendorResult)).map(normalizeVendor));
+        setOrders(asList(unwrap(orderResult)).map(normalizeOrder));
+        setCoupons(asList(unwrap(couponResult)).map(normalizeCoupon));
+        setCategories(asList(unwrap(categoryResult)).map(normalizeCategory));
+        setAdminDashboard(unwrap(dashboardResult));
+      }
+    } catch (error) { setApiError(error.message || 'Could not load account data.'); }
+  };
+
+  useEffect(() => { loadCatalog(); }, []);
+  useEffect(() => { if (authToken && authUser) loadRoleData(authUser); }, [authToken, authUser?.id, authUser?.role]);
+  useEffect(() => {
+    const syncPanelRoute = () => {
+      const requestedPanel = panelFromLocation();
+      if (!requestedPanel) {
+        if (activePortal === 'vendor_hub' || activePortal === 'admin_hub') setActivePortal('storefront');
+        return;
+      }
+      const requiredRole = requestedPanel === 'admin_hub' ? 'admin' : 'vendor';
+      if (!authToken) {
+        setActivePortal('storefront');
+        setAuthForm((prev) => ({ ...prev, role: requiredRole, email: '', password: '' }));
+        setAuthTab('login');
+        setShowAuthModal(true);
+        return;
+      }
+      if (authUser.role !== requiredRole) {
+        navigatePanel('storefront', true);
+        setActivePortal('storefront');
+        setAuthForm((prev) => ({ ...prev, role: requiredRole, email: '', password: '' }));
+        setAuthTab('login');
+        setApiError(`Sign in with an authorized ${requiredRole} account to open this panel.`);
+        setShowAuthModal(true);
+        return;
+      }
+      setActivePortal(requestedPanel);
+      if (new URLSearchParams(window.location.search).has('route')) navigatePanel(requestedPanel, true);
+    };
+    syncPanelRoute();
+    window.addEventListener('popstate', syncPanelRoute);
+    return () => window.removeEventListener('popstate', syncPanelRoute);
+  }, [authToken, authUser.role, activePortal]);
+  useEffect(() => {
+    const expireSession = () => {
+      setAuthToken(null);
+      setAuthUser({ id: '', name: 'Guest', email: '', role: 'guest', vendorId: '' });
+      setCart([]); setWishlist([]); setOrders([]); setActivePortal('storefront');
+      setApiError('Your session expired. Please sign in again.');
+      loadCatalog();
+    };
+    window.addEventListener('vibeloom:session-expired', expireSession);
+    return () => window.removeEventListener('vibeloom:session-expired', expireSession);
+  }, []);
+  useEffect(() => {
+    if (!authToken) return;
+    api('/auth/me').then((result) => {
+      const user = normalizeUser(unwrap(result));
+      setAuthUser(user); saveSession({ token: authToken, user });
+    }).catch((error) => {
+      if (error.status === 401) { setAuthToken(null); setAuthUser({ id: '', name: 'Guest', email: '', role: 'guest', vendorId: '' }); }
+    });
+  }, []);
+
   // Helper notification banner
   const notify = (msg) => {
     setActionFeedback(msg);
@@ -495,13 +649,13 @@ export default function VibeLoomMarketplace() {
   // ==========================================
   // Policy 1: Public / Customer catalog read sees ONLY approved products from approved vendors
   const publicCatalogProducts = useMemo(() => {
-    const approvedVendorIds = new Set(vendors.filter((v) => v.status === 'approved').map((v) => v.id));
-    return products.filter((p) => p.approved && approvedVendorIds.has(p.vendorId));
+    if (authUser.role === 'vendor' || authUser.role === 'admin') return products;
+    return products.filter((p) => p.approved);
   }, [products, vendors]);
 
   // Policy 2: Vendor can only publish/edit products if vendor.status === 'approved'
   const currentVendor = useMemo(
-    () => vendors.find((v) => v.id === authUser.vendorId) || vendors[0],
+    () => vendors.find((v) => String(v.id) === String(authUser.vendorId)) || (authUser.role === 'vendor' ? { id: authUser.vendorId, storeName: authUser.vendor?.business_name || 'Your Store', status: authUser.vendor?.status || 'pending', commissionRate: 0, totalEarnings: 0, pendingPayout: 0 } : null),
     [vendors, authUser.vendorId]
   );
 
@@ -551,8 +705,12 @@ export default function VibeLoomMarketplace() {
   const cartDetailed = useMemo(() => {
     return cart
       .map((c) => {
-        const prod = products.find((p) => p.id === c.productId);
-        return prod ? { ...c, product: prod, lineTotal: prod.price * c.qty } : null;
+        const direct = products.find((p) => String(p.id) === String(c.productId));
+        const parent = direct || products.find((p) => p.variantOptions?.some((option) => option.id === String(c.productId)));
+        const option = parent?.variantOptions?.find((item) => item.id === String(c.productId));
+        const prod = parent && option ? { ...parent, price: option.price, stock: option.stock, variant_size: option.size, variant_color: option.color } : parent || c.product;
+        if (!prod) return null;
+        return { ...c, product: prod, size: c.size || prod.variant_size || '', color: c.color || prod.variant_color || '', lineTotal: prod.price * c.qty };
       })
       .filter(Boolean);
   }, [cart, products]);
@@ -572,7 +730,23 @@ export default function VibeLoomMarketplace() {
   }, [appliedCoupon, subtotal]);
 
   const deliveryFee = subtotal === 0 || subtotal >= 1499 ? 0 : 99;
-  const finalPayable = Math.max(0, subtotal - discountAmount + deliveryFee);
+  const quoteTotals = checkoutQuote ? readQuoteTotals(checkoutQuote) : null;
+  const displaySubtotal = quoteTotals?.subtotal ?? subtotal;
+  const displayDiscount = quoteTotals?.discount ?? discountAmount;
+  const displayDelivery = quoteTotals?.delivery ?? deliveryFee;
+  const displayTax = quoteTotals?.tax ?? 0;
+  const finalPayable = quoteTotals?.total ?? Math.max(0, subtotal - discountAmount + deliveryFee);
+
+  useEffect(() => {
+    if (!authToken || authUser.role !== 'customer' || cart.length === 0) { setCheckoutQuote(null); return undefined; }
+    let active = true;
+    const params = new URLSearchParams();
+    if (appliedCoupon?.code) params.set('coupon_code', appliedCoupon.code);
+    const query = params.toString();
+    api(`/checkout${query ? `?${query}` : ''}`).then((result) => { if (active) setCheckoutQuote(unwrap(result)); })
+      .catch(() => { if (active) setCheckoutQuote(null); });
+    return () => { active = false; };
+  }, [authToken, authUser.role, cart, appliedCoupon]);
 
   // ==========================================
   // CUSTOMER ACTIONS
@@ -581,12 +755,15 @@ export default function VibeLoomMarketplace() {
     setRecentlyViewed((prev) => [productId, ...prev.filter((id) => id !== productId)].slice(0, 6));
   };
 
-  const toggleWishlist = (productId) => {
-    setWishlist((prev) => {
-      const exists = prev.includes(productId);
+  const toggleWishlist = async (productId) => {
+    if (!authToken || authUser.role !== 'customer') { switchRole('customer'); notify('Sign in as a customer to use your wishlist'); return; }
+    try {
+      const exists = wishlist.includes(String(productId));
+      if (exists) await api(`/wishlist/${productId}`, { method: 'DELETE' });
+      else await api('/wishlist', { method: 'POST', body: { product_id: Number(productId) } });
+      setWishlist((prev) => exists ? prev.filter((id) => id !== String(productId)) : [...prev, String(productId)]);
       notify(exists ? 'Removed from Wishlist' : 'Saved to Wishlist ❤️');
-      return exists ? prev.filter((id) => id !== productId) : [...prev, productId];
-    });
+    } catch (error) { notify(error.message); }
   };
 
   const toggleCompare = (productId) => {
@@ -601,135 +778,110 @@ export default function VibeLoomMarketplace() {
     });
   };
 
-  const addToCart = (product, size = null, color = null) => {
+  const addToCart = async (product, size = null, color = null) => {
+    if (!authToken || authUser.role !== 'customer') { setShowAuthModal(true); notify('Sign in as a customer before adding items to your bag'); return; }
     const chosenSize = size || product.sizes[0] || 'M';
     const chosenColor = color || product.colors[0] || 'Standard';
-    setCart((prev) => {
-      const idx = prev.findIndex(
-        (i) => i.productId === product.id && i.size === chosenSize && i.color === chosenColor
-      );
-      if (idx > -1) {
-        const copy = [...prev];
-        copy[idx].qty += 1;
-        return copy;
-      }
-      return [...prev, { productId: product.id, size: chosenSize, color: chosenColor, qty: 1 }];
-    });
-    trackViewed(product.id);
-    notify(`Added "${product.title}" to Bag`);
+    const selectedOption = (product.variantOptions || []).find((option) =>
+      (!option.size || option.size === chosenSize) && (!option.color || option.color === chosenColor)
+    );
+    const productId = selectedOption?.id || product.id;
+    if (selectedOption && selectedOption.stock <= 0) { notify('That size and colour are currently out of stock.'); return; }
+    try {
+      await api('/cart/items', { method: 'POST', body: { product_id: Number(productId), quantity: 1 } });
+      await loadRoleData(authUser);
+      trackViewed(product.id);
+      notify(`Added "${product.title}"${chosenSize ? ` (${chosenSize}${chosenColor ? `, ${chosenColor}` : ''})` : ''} to Bag`);
+    } catch (error) { notify(error.message); }
   };
 
-  const updateCartQty = (index, delta) => {
-    setCart((prev) => {
-      const copy = [...prev];
-      const nextQty = copy[index].qty + delta;
-      if (nextQty <= 0) {
-        copy.splice(index, 1);
-      } else {
-        copy[index].qty = nextQty;
-      }
-      return copy;
-    });
+  const updateCartQty = async (row, delta) => {
+    if (!row?.itemId) return;
+    const nextQty = row.qty + delta;
+    try {
+      if (nextQty <= 0) await api(`/cart/items/${row.itemId}`, { method: 'DELETE' });
+      else await api(`/cart/items/${row.itemId}`, { method: 'PUT', body: { quantity: nextQty } });
+      await loadRoleData(authUser);
+    } catch (error) { notify(error.message); }
   };
 
-  const handleApplyCoupon = (codeOverride = null) => {
+  const handleApplyCoupon = async (codeOverride = null) => {
     const codeToCheck = (codeOverride || couponInput).trim().toUpperCase();
-    const found = coupons.find((c) => c.code === codeToCheck && c.active);
-    if (!found) {
-      setCouponError('Invalid or expired coupon code');
-      setAppliedCoupon(null);
-      return;
-    }
-    if (subtotal < found.minOrder) {
-      setCouponError(`Minimum bag value of ₹${found.minOrder.toLocaleString('en-IN')} required for ${found.code}`);
-      setAppliedCoupon(null);
-      return;
-    }
-    setCouponError('');
-    setAppliedCoupon(found);
-    setCouponInput(found.code);
-    notify(`Coupon ${found.code} applied!`);
+    if (!authToken || authUser.role !== 'customer' || !codeToCheck) { setCouponError('Sign in as a customer and enter a coupon code first.'); return; }
+    try {
+      const preview = unwrap(await api(`/checkout?coupon_code=${encodeURIComponent(codeToCheck)}`));
+      if (!preview.coupon) throw new Error('Coupon is not valid for this bag.');
+      const coupon = preview.coupon;
+      setCouponError(''); setCheckoutQuote(preview); setAppliedCoupon({ code: coupon.code || codeToCheck, discountType: coupon.type === 'fixed' ? 'flat' : 'percent', value: Number(coupon.value || 0), minOrder: Number(coupon.min_order_amount || 0), maxDiscount: Number(coupon.max_discount || 0) });
+      setCouponInput(coupon.code || codeToCheck); notify(`Coupon ${coupon.code || codeToCheck} applied`);
+    } catch (error) { setCouponError(error.message); setAppliedCoupon(null); }
   };
 
-  const handlePlaceOrder = (e) => {
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
-    if (cartDetailed.length === 0) return;
-
-    const newOrderId = `VL-${Math.floor(80600 + Math.random() * 9000)}`;
-    const newOrder = {
-      id: newOrderId,
-      date: '2026-12-01',
-      customerName: shippingAddress.fullName,
-      customerEmail: authUser.email,
-      items: cartDetailed.map((row) => ({
-        productId: row.product.id,
-        title: row.product.title,
-        brand: row.product.brand,
-        vendorId: row.product.vendorId,
-        size: row.size,
-        color: row.color,
-        qty: row.qty,
-        price: row.product.price,
-      })),
-      total: finalPayable,
-      paymentMethod: paymentMethod === 'razorpay' ? `Razorpay (${razorpayMethod})` : 'Cash on Delivery (COD)',
-      paymentStatus: paymentMethod === 'razorpay' ? 'Paid via Razorpay' : 'Pay on Delivery',
-      status: 'Order Placed',
-      trackingSteps: ['Order Placed', 'Vendor Packed', 'In Transit', 'Out for Delivery', 'Delivered'],
-      currentStep: 0,
-    };
-
-    // Deduct product stock & credit vendor earnings
-    setProducts((prev) =>
-      prev.map((p) => {
-        const bought = cartDetailed.find((c) => c.product.id === p.id);
-        return bought ? { ...p, stock: Math.max(0, p.stock - bought.qty) } : p;
-      })
-    );
-
-    setVendors((prev) =>
-      prev.map((v) => {
-        const vendorItems = cartDetailed.filter((c) => c.product.vendorId === v.id);
-        const vendorGross = vendorItems.reduce((s, r) => s + r.lineTotal, 0);
-        if (vendorGross <= 0) return v;
-        const netShare = Math.round(vendorGross * (1 - v.commissionRate / 100));
-        return {
-          ...v,
-          totalEarnings: v.totalEarnings + netShare,
-          pendingPayout: v.pendingPayout + netShare,
-        };
-      })
-    );
-
-    setOrders((prev) => [newOrder, ...prev]);
-    setCart([]);
-    setAppliedCoupon(null);
-    setShowCheckoutModal(false);
-    setShowCartDrawer(false);
-    setOrderSuccessToast(newOrder);
-    setActivePortal('customer_hub');
-    setCustomerTab('orders');
-    notify(`Order ${newOrderId} confirmed!`);
+    if (cartDetailed.length === 0 || isPlacingOrder) return;
+    setIsPlacingOrder(true);
+    try {
+      const addressPayload = {
+        full_name: shippingAddress.fullName, phone: shippingAddress.phone,
+        address_line1: shippingAddress.addressLine, city: shippingAddress.city,
+        state: shippingAddress.state, postal_code: shippingAddress.pincode,
+        country: 'India', is_default: true,
+      };
+      const knownAddresses = unwrap(await api('/addresses'));
+      let address = Array.isArray(knownAddresses) ? knownAddresses.find((item) => item.address_line1 === shippingAddress.addressLine && item.city === shippingAddress.city && item.postal_code === shippingAddress.pincode) : null;
+      if (!address) address = unwrap(await api('/addresses', { method: 'POST', body: addressPayload }));
+      const coupon_code = appliedCoupon?.code || undefined;
+      const previewParams = new URLSearchParams({ address_id: String(address.id) });
+      if (coupon_code) previewParams.set('coupon_code', coupon_code);
+      const quote = unwrap(await api(`/checkout?${previewParams}`));
+      if (!quote.can_place_order) { notify('Please review your address and bag before placing the order.'); return; }
+      setCheckoutQuote(quote);
+      const result = await api('/orders', { method: 'POST', body: { address_id: address.id, payment_method: 'cod', coupon_code } });
+      const newOrder = normalizeOrder(unwrap(result));
+      setOrders((prev) => [newOrder, ...prev]);
+      setCart([]);
+      setAppliedCoupon(null);
+      setShowCheckoutModal(false);
+      setShowCartDrawer(false);
+      setOrderSuccessToast(newOrder);
+      setActivePortal('customer_hub');
+      setCustomerTab('orders');
+      notify(`Order ${newOrder.id} confirmed!`);
+      loadRoleData(authUser);
+    } catch (error) {
+      if (!error.status || error.status >= 500) {
+        try { await loadRoleData(authUser); } catch { /* keep the existing bag for review */ }
+        notify('Order status could not be confirmed. Check your order history before trying again.');
+      } else notify(error.message);
+    } finally { setIsPlacingOrder(false); }
   };
 
-  const handleCancelOrder = (orderId) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: 'Cancelled' } : o))
-    );
-    notify(`Order ${orderId} has been cancelled`);
+  const handleCancelOrder = async (orderId) => {
+    try { await api(`/orders/${orderId}/cancel`, { method: 'POST', body: { reason: 'Customer requested cancellation' } }); await loadRoleData(authUser); notify(`Order ${orderId} has been cancelled`); }
+    catch (error) { notify(error.message); }
   };
 
-  const handleReturnOrder = (orderId) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: 'Return Requested' } : o))
-    );
-    notify(`Return pickup scheduled for Order ${orderId}`);
+  const handleReturnOrder = async (orderId, line) => {
+    if (!line?.orderItemId) { notify('Order line details are not available. Refresh your orders and retry.'); return; }
+    try { await api('/returns', { method: 'POST', body: { order_item_id: Number(line.orderItemId), reason: 'Customer requested return' } }); await loadRoleData(authUser); notify(`Return request submitted for ${line.title}`); }
+    catch (error) { notify(error.message); }
+  };
+
+  const openInvoice = async (orderId, admin = false) => {
+    try {
+      const invoice = await api(`${admin ? '/admin' : ''}/orders/${orderId}/invoice`, { file: true });
+      const url = URL.createObjectURL(invoice);
+      const tab = window.open(url, '_blank', 'noopener,noreferrer');
+      if (!tab) { URL.revokeObjectURL(url); notify('Allow pop-ups to open the invoice.'); return; }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (error) { notify(error.message); }
   };
 
   // ==========================================
   // VENDOR ACTIONS (RLS ENFORCED)
   // ==========================================
-  const handleVendorAddProduct = (e) => {
+  const handleVendorAddProduct = async (e) => {
     e.preventDefault();
     if (!canVendorPublish) {
       notify('RLS Blocked: Only Admin-approved vendors can publish products to the marketplace.');
@@ -739,49 +891,50 @@ export default function VibeLoomMarketplace() {
     const mrpNum = Number(newProductForm.mrp) || Math.round(priceNum * 1.45);
     if (!newProductForm.title.trim() || !priceNum) return;
 
-    const created = {
-      id: `p-${Date.now()}`,
-      title: newProductForm.title.trim(),
-      brand: currentVendor.storeName.split(' ')[0].toUpperCase(),
-      vendorId: currentVendor.id,
-      category: newProductForm.category,
-      price: priceNum,
-      mrp: mrpNum,
-      rating: 4.8,
-      reviews: 1,
-      sizes: newProductForm.sizes.split(',').map((s) => s.trim()).filter(Boolean),
-      colors: newProductForm.colors.split(',').map((c) => c.trim()).filter(Boolean),
-      stock: Number(newProductForm.stock) || 10,
-      fabric: newProductForm.fabric,
-      fit: newProductForm.fit,
-      isNew: true,
-      isBestSeller: false,
-      isFlashDeal: false,
-      approved: true,
-      badge: 'New Drop',
-      swatchBg: 'from-[#6C3CE9] to-[#FFB547]',
-    };
-
-    setProducts((prev) => [created, ...prev]);
+    const category = categories.find((item) => item.name === newProductForm.category) || categories[0];
+    const sizes = newProductForm.sizes.split(',').map((item) => item.trim()).filter(Boolean);
+    const colors = newProductForm.colors.split(',').map((item) => item.trim()).filter(Boolean);
+    const variantGroup = `vibeloom-${Date.now()}`;
+    try {
+    if (!category?.id) throw new Error('Choose an available category first.');
+    const options = (sizes.length ? sizes : ['']).flatMap((size) => (colors.length ? colors : ['']).map((color) => ({ size, color })));
+    for (let index = 0; index < options.length; index += 1) {
+      const option = options[index];
+      await api('/vendor/products', { method: 'POST', body: {
+        category_id: Number(category.id), name: newProductForm.title.trim(),
+        sku: `VL-${Date.now()}-${index + 1}`, variant_group: options.length > 1 ? variantGroup : null,
+        ...(option.size ? { variant_size: option.size } : {}), ...(option.color ? { variant_color: option.color } : {}),
+        description: `${newProductForm.fabric}. ${newProductForm.fit}.`,
+        price: priceNum, compare_at_price: mrpNum, stock: Number(newProductForm.stock) || 10, is_active: true,
+      } });
+    }
+    await loadRoleData(authUser);
     setNewProductForm({
-      title: '',
-      category: 'Women Edit',
-      price: '',
-      mrp: '',
-      stock: '20',
-      fabric: '100% Organic Cotton',
-      fit: 'Regular Fit',
-      sizes: 'S, M, L',
-      colors: 'Amethyst, Ivory',
+      title: '', category: 'Women Edit', price: '', mrp: '', stock: '20', fabric: '100% Organic Cotton', fit: 'Regular Fit', sizes: 'S, M, L', colors: 'Amethyst, Ivory',
     });
-    notify(`Published "${created.title}" under RLS policy (Approved Vendor)`);
+    notify(`${options.length} product option${options.length === 1 ? '' : 's'} submitted for approval.`);
+    } catch (error) { notify(error.message); }
   };
 
-  const handleVendorStockChange = (productId, nextStock) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, stock: Math.max(0, Number(nextStock)) } : p))
-    );
-    notify('Inventory stock updated');
+  const handleVendorStockChange = async (productId, nextStock) => {
+    try { await api(`/vendor/products/${productId}`, { method: 'PATCH', body: { stock: Math.max(0, Number(nextStock)) } }); setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, stock: Math.max(0, Number(nextStock)) } : p))); notify('Inventory stock updated'); }
+    catch (error) { notify(error.message); }
+  };
+
+  const handleVendorOrderStatus = async (order, status) => {
+    const body = { status };
+    if (status === 'shipped') {
+      const trackingNumber = window.prompt('Enter the shipment tracking number:');
+      if (!trackingNumber?.trim()) return;
+      const carrier = window.prompt('Enter the carrier name:') || '';
+      body.tracking_number = trackingNumber.trim();
+      if (carrier.trim()) body.carrier = carrier.trim();
+    }
+    try {
+      await api(`/vendor/orders/${order.id}/status`, { method: 'PATCH', body });
+      await loadRoleData(authUser);
+      notify(`Order ${order.id} marked ${status}.`);
+    } catch (error) { notify(error.message); }
   };
 
   const handleVendorRegistrationSubmit = (e) => {
@@ -811,35 +964,26 @@ export default function VibeLoomMarketplace() {
   // ==========================================
   // ADMIN ACTIONS
   // ==========================================
-  const handleVendorApproval = (vendorId, status) => {
-    setVendors((prev) =>
-      prev.map((v) => (v.id === vendorId ? { ...v, status } : v))
-    );
-    // If vendor is approved, also approve any pending products belonging to that vendor
-    if (status === 'approved') {
-      setProducts((prev) =>
-        prev.map((p) => (p.vendorId === vendorId ? { ...p, approved: true } : p))
-      );
+  const handleVendorApproval = async (vendorId, status) => {
+    try { await api(`/admin/vendors/${vendorId}/${status === 'approved' ? 'approve' : 'reject'}`, { method: 'PATCH', ...(status === 'rejected' ? { body: { reason: 'Does not meet marketplace requirements' } } : {}) }); await loadRoleData(authUser); notify(`Vendor marked as ${status.toUpperCase()}`); }
+    catch (error) { notify(error.message); }
+  };
+
+  const toggleProductApproval = async (productId) => {
+    const product = products.find((item) => item.id === productId);
+    try {
+      if (product?.approved) await api(`/admin/products/${productId}`, { method: 'PATCH', body: { is_active: false } });
+      else await api(`/admin/products/${productId}/approve`, { method: 'PATCH' });
+      await loadRoleData(authUser); notify('Product visibility updated');
     }
-    notify(`Vendor marked as ${status.toUpperCase()}`);
+    catch (error) { notify(error.message); }
   };
 
-  const toggleProductApproval = (productId) => {
-    setProducts((prev) =>
-      prev.map((p) => (p.id === productId ? { ...p, approved: !p.approved } : p))
-    );
-    notify('Product visibility / approval updated');
-  };
-
-  const handleAddCoupon = (e) => {
+  const handleAddCoupon = async (e) => {
     e.preventDefault();
     if (!newCouponForm.code.trim()) return;
-    setCoupons((prev) => [
-      { ...newCouponForm, code: newCouponForm.code.trim().toUpperCase(), active: true },
-      ...prev,
-    ]);
-    setNewCouponForm({ code: '', discountType: 'percent', value: 15, minOrder: 1499, maxDiscount: 600 });
-    notify('Promotional coupon created');
+    try { await api('/admin/coupons', { method: 'POST', body: { code: newCouponForm.code.trim().toUpperCase(), type: newCouponForm.discountType === 'flat' ? 'fixed' : newCouponForm.discountType, value: Number(newCouponForm.value), min_order_amount: Number(newCouponForm.minOrder), max_discount: Number(newCouponForm.maxDiscount), is_active: true } }); await loadRoleData(authUser); setNewCouponForm({ code: '', discountType: 'percent', value: 15, minOrder: 1499, maxDiscount: 600 }); notify('Promotional coupon created'); }
+    catch (error) { notify(error.message); }
   };
 
   const handleAddBanner = (e) => {
@@ -864,15 +1008,11 @@ export default function VibeLoomMarketplace() {
     notify('Hero promotional banner published');
   };
 
-  const handleAddCategory = (e) => {
+  const handleAddCategory = async (e) => {
     e.preventDefault();
     if (!newCategoryName.trim()) return;
-    setCategories((prev) => [
-      ...prev,
-      { id: `cat-${Date.now()}`, name: newCategoryName.trim(), count: 12, tag: 'New', emoji: '✨' },
-    ]);
-    setNewCategoryName('');
-    notify('Category added to storefront');
+    try { await api('/admin/categories', { method: 'POST', body: { name: newCategoryName.trim(), is_active: true, sort_order: categories.length } }); await loadRoleData(authUser); setNewCategoryName(''); notify('Category added to storefront'); }
+    catch (error) { notify(error.message); }
   };
 
   const handleAddBrand = (e) => {
@@ -893,23 +1033,47 @@ export default function VibeLoomMarketplace() {
   };
 
   // Switch role helper (simulates Supabase Auth session & RLS role)
-  const switchRole = (role, vendorId = 'v1') => {
-    const map = {
-      customer: { id: 'usr-cust-01', name: 'Aarav Mehta', email: 'aarav.mehta@example.com', role: 'customer', vendorId },
-      vendor: {
-        id: `usr-vnd-${vendorId}`,
-        name: vendors.find((v) => v.id === vendorId)?.ownerName || 'Vendor Partner',
-        email: vendors.find((v) => v.id === vendorId)?.email || 'vendor@vibeloom.in',
-        role: 'vendor',
-        vendorId,
-      },
-      admin: { id: 'usr-adm-01', name: 'Nandini Rao (Admin)', email: 'admin@vibeloom.in', role: 'admin', vendorId },
-    };
-    setAuthUser(map[role]);
-    if (role === 'vendor') setActivePortal('vendor_hub');
-    else if (role === 'admin') setActivePortal('admin_hub');
-    else setActivePortal('storefront');
-    notify(`Active Supabase Auth Role: ${role.toUpperCase()}`);
+  const switchRole = (role) => {
+    setAuthForm((prev) => ({ ...prev, role }));
+    setAuthTab('login');
+    setApiError('');
+    setShowAuthModal(true);
+  };
+
+  const handleAuthSubmit = async (event) => {
+    event.preventDefault();
+    setApiError('');
+    try {
+      const panel = authForm.role === 'admin' ? 'admin' : authForm.role === 'vendor' ? 'vendor' : 'website';
+      const path = authTab === 'login' ? '/auth/login' : authForm.role === 'vendor' ? '/auth/vendor/register' : '/auth/register';
+      const body = authTab === 'login'
+        ? { email: authForm.email, password: authForm.password, panel }
+        : authForm.role === 'vendor'
+          ? { first_name: authForm.name.trim().split(/\s+/)[0], last_name: authForm.name.trim().split(/\s+/).slice(1).join(' ') || '-', email: authForm.email, phone: '9999999999', password: authForm.password, password_confirmation: authForm.password, business_name: authForm.name.trim(), business_phone: '9999999999', address_line: 'India', city: 'Mumbai', state: 'Maharashtra', postal_code: '400001' }
+          : { first_name: authForm.name.trim().split(/\s+/)[0], last_name: authForm.name.trim().split(/\s+/).slice(1).join(' ') || '-', email: authForm.email, phone: '9999999999', password: authForm.password, password_confirmation: authForm.password };
+      const result = await api(path, { method: 'POST', body, auth: false });
+      if (authTab !== 'login') {
+        notify(authForm.role === 'vendor' ? 'Vendor application submitted. Sign in after admin approval.' : 'Account created. Sign in to continue.');
+        setAuthTab('login');
+        return;
+      }
+      const user = normalizeUser(result.user || unwrap(result).user);
+      if (!result.token) throw new Error('The sign-in response did not include an access token.');
+      saveSession({ token: result.token, user });
+      setAuthToken(result.token);
+      setAuthUser(user);
+      setActivePortal(user.role === 'vendor' ? 'vendor_hub' : user.role === 'admin' ? 'admin_hub' : 'storefront');
+      navigatePanel(user.role === 'vendor' ? 'vendor_hub' : user.role === 'admin' ? 'admin_hub' : 'storefront');
+      setShowAuthModal(false);
+      setAuthForm((prev) => ({ ...prev, password: '' }));
+      notify(`Signed in as ${user.name}`);
+    } catch (error) { setApiError(error.message || 'Unable to sign in.'); }
+  };
+
+  const handleLogout = async () => {
+    try { if (authToken) await api('/auth/logout', { method: 'POST' }); } catch { /* local session is still cleared */ }
+    clearSession(); setAuthToken(null); setAuthUser({ id: '', name: 'Guest', email: '', role: 'guest', vendorId: '' });
+    setActivePortal('storefront'); navigatePanel('storefront'); setCart([]); setWishlist([]); setOrders([]); setCoupons([]); notify('Signed out'); loadCatalog();
   };
 
   // Derived collections for Storefront sections
@@ -926,6 +1090,8 @@ export default function VibeLoomMarketplace() {
 
   return (
     <div className="min-h-screen bg-[#FAF9FC] text-[#222222] font-sans flex flex-col">
+      {apiError && <div role="status" className="mx-auto mt-3 w-full max-w-7xl px-4"><div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">{apiError}</div></div>}
+      {loadingCatalog && <div className="mx-auto mt-2 w-full max-w-7xl px-4 text-xs text-gray-500">Loading live products…</div>}
       {/* Toast Notification */}
       {actionFeedback && (
         <div className="fixed bottom-5 right-5 z-50 bg-[#222222] text-white px-4 py-3 rounded-xl shadow-xl border border-[#6C3CE9]/50 flex items-center gap-2.5 text-sm font-medium animate-fade-in">
@@ -959,47 +1125,10 @@ export default function VibeLoomMarketplace() {
             </button>
           </div>
 
-          {/* Supabase RLS Role Switcher for Testing Permissions */}
-          <div className="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-full">
+          <div className="flex items-center gap-2 text-[11px] text-gray-200">
             <ShieldCheck className="w-3.5 h-3.5 text-[#FFB547]" />
-            <span className="text-[11px] text-gray-300 hidden sm:inline">RLS Role:</span>
-            <button
-              onClick={() => switchRole('customer')}
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition ${
-                authUser.role === 'customer' ? 'bg-[#6C3CE9] text-white' : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              Customer
-            </button>
-            <button
-              onClick={() => switchRole('vendor', 'v1')}
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition ${
-                authUser.role === 'vendor' && authUser.vendorId !== 'v4'
-                  ? 'bg-[#6C3CE9] text-white'
-                  : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              Approved Vendor
-            </button>
-            <button
-              onClick={() => switchRole('vendor', 'v4')}
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition ${
-                authUser.role === 'vendor' && authUser.vendorId === 'v4'
-                  ? 'bg-[#FFB547] text-[#222222]'
-                  : 'text-amber-300 hover:text-[#FFB547]'
-              }`}
-              title="Test unapproved vendor blocked from publishing by RLS"
-            >
-              Pending Vendor
-            </button>
-            <button
-              onClick={() => switchRole('admin')}
-              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold transition ${
-                authUser.role === 'admin' ? 'bg-[#FFB547] text-[#222222]' : 'text-gray-300 hover:text-white'
-              }`}
-            >
-              Admin
-            </button>
+            <span>{authToken ? `Connected: ${authUser.role}` : 'Marketplace API'}</span>
+            {authToken && <button onClick={handleLogout} className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 font-semibold">Sign out</button>}
           </div>
         </div>
       </div>
@@ -1013,21 +1142,17 @@ export default function VibeLoomMarketplace() {
           <button
             onClick={() => {
               setActivePortal('storefront');
+              navigatePanel('storefront');
               setSelectedCategory('All');
               setSelectedBrand('All');
               setSearchQuery('');
             }}
             className="flex items-center gap-2.5 text-left shrink-0"
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#6C3CE9] to-[#9B6DFF] flex items-center justify-center text-white font-black text-lg shadow-md shadow-[#6C3CE9]/25">
-              VL
-            </div>
+            <img src="./vibeloom-mark.svg" alt="" className="w-10 h-10 rounded-xl shadow-md shadow-[#6C3CE9]/25" />
             <div>
               <div className="font-black text-xl tracking-tight text-[#222222] leading-none">
                 VIBE <span className="text-[#6C3CE9]">//</span> LOOM
-              </div>
-              <div className="text-[10px] uppercase tracking-widest text-gray-500 font-semibold mt-0.5">
-                Multi-Vendor Fashion
               </div>
             </div>
           </button>
@@ -1040,7 +1165,7 @@ export default function VibeLoomMarketplace() {
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                if (activePortal !== 'storefront') setActivePortal('storefront');
+                if (activePortal !== 'storefront') { setActivePortal('storefront'); navigatePanel('storefront'); }
               }}
               placeholder="Search styles, designers, linen co-ords, sneakers..."
               className="w-full pl-10 pr-9 py-2.5 bg-[#FAF9FC] border border-purple-100 rounded-full text-sm focus:outline-none focus:border-[#6C3CE9] focus:ring-2 focus:ring-[#6C3CE9]/15"
@@ -1057,31 +1182,6 @@ export default function VibeLoomMarketplace() {
 
           {/* Right Action Controls */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Portal Quick Switchers */}
-            <button
-              onClick={() => setActivePortal('vendor_hub')}
-              className={`hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold border transition ${
-                activePortal === 'vendor_hub'
-                  ? 'bg-[#6C3CE9] text-white border-[#6C3CE9]'
-                  : 'bg-[#FAF9FC] text-[#222222] border-purple-100 hover:border-[#6C3CE9]'
-              }`}
-            >
-              <Store className="w-3.5 h-3.5" />
-              Vendor Studio
-            </button>
-
-            <button
-              onClick={() => setActivePortal('admin_hub')}
-              className={`hidden lg:flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold border transition ${
-                activePortal === 'admin_hub'
-                  ? 'bg-[#222222] text-[#FFB547] border-[#222222]'
-                  : 'bg-[#FAF9FC] text-[#222222] border-purple-100 hover:border-[#222222]'
-              }`}
-            >
-              <LayoutDashboard className="w-3.5 h-3.5" />
-              Admin
-            </button>
-
             {/* Compare Trigger */}
             <button
               onClick={() => setShowCompareModal(true)}
@@ -1099,8 +1199,10 @@ export default function VibeLoomMarketplace() {
             {/* Wishlist Trigger */}
             <button
               onClick={() => {
-                setActivePortal('customer_hub');
-                setCustomerTab('wishlist');
+                if (authToken && authUser.role === 'customer') {
+                  setActivePortal('customer_hub');
+                  setCustomerTab('wishlist');
+                } else switchRole('customer');
               }}
               className="relative p-2.5 rounded-full bg-[#FAF9FC] hover:bg-purple-50 text-[#222222] border border-purple-100 transition"
               title="Wishlist"
@@ -1115,21 +1217,11 @@ export default function VibeLoomMarketplace() {
 
             {/* Account / Customer Hub */}
             <button
-              onClick={() => {
-                setActivePortal('customer_hub');
-                setCustomerTab('orders');
-              }}
+              onClick={() => authToken ? (setActivePortal(authUser.role === 'vendor' ? 'vendor_hub' : authUser.role === 'admin' ? 'admin_hub' : 'customer_hub'), setCustomerTab('orders')) : switchRole('customer')}
               className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-[#FAF9FC] hover:bg-purple-50 border border-purple-100 text-xs font-semibold transition"
             >
               <User className="w-4 h-4 text-[#6C3CE9]" />
               <span className="hidden md:inline">{authUser.name.split(' ')[0]}</span>
-            </button>
-
-            <button
-              onClick={() => setShowAuthModal(true)}
-              className="text-xs font-semibold text-[#6C3CE9] hover:underline px-1.5"
-            >
-              Auth
             </button>
 
             {/* Cart Bag */}
@@ -1171,6 +1263,7 @@ export default function VibeLoomMarketplace() {
                   <button
                     onClick={() => {
                       setActivePortal('storefront');
+                      navigatePanel('storefront');
                       setSelectedCategory(nav.cat);
                     }}
                     className={`flex items-center gap-1 py-1 border-b-2 transition ${
@@ -1186,12 +1279,6 @@ export default function VibeLoomMarketplace() {
               ))}
             </div>
 
-            {/* Mobile / Tablet Portal Tabs */}
-            <div className="flex lg:hidden items-center gap-2 text-[11px] font-bold">
-              <button onClick={() => setActivePortal('storefront')} className="text-[#6C3CE9]">Shop</button>
-              <button onClick={() => setActivePortal('vendor_hub')} className="text-gray-600">Vendor</button>
-              <button onClick={() => setActivePortal('admin_hub')} className="text-gray-600">Admin</button>
-            </div>
           </div>
 
           {/* Mega Menu Dropdown Panel */}
@@ -1223,8 +1310,8 @@ export default function VibeLoomMarketplace() {
                     <span className="inline-block bg-[#FFB547] text-[#222222] text-[10px] font-black px-2 py-0.5 rounded-full mb-1.5">
                       MEMBER PERK
                     </span>
-                    <h4 className="font-bold text-base">Use Code FIRST30 at Checkout</h4>
-                    <p className="text-xs text-purple-100 mt-0.5">Instant savings on verified designer drops.</p>
+                    <h4 className="font-bold text-base">Find your next favorite</h4>
+                    <p className="text-xs text-purple-100 mt-0.5">Explore current styles from marketplace vendors.</p>
                   </div>
                   <Sparkles className="w-10 h-10 text-[#FFB547] shrink-0" />
                 </div>
@@ -1319,7 +1406,7 @@ export default function VibeLoomMarketplace() {
                   From {approvedVendors.length} RLS-verified independent vendors
                 </p>
                 <div className="mt-3 pt-3 border-t border-white/15 w-full flex items-center justify-between text-xs">
-                  <span>Razorpay & COD</span>
+                  <span>Cash on Delivery</span>
                   <span className="text-[#FFB547] font-bold">14-Day Returns</span>
                 </div>
               </div>
@@ -1654,7 +1741,7 @@ export default function VibeLoomMarketplace() {
                         {/* Product photography */}
                         <div className={`h-56 bg-gradient-to-br ${prod.swatchBg} relative overflow-hidden text-white`}>
                           <img
-                            src={PRODUCT_IMAGES[prod.id]}
+                            src={prod.image || PRODUCT_IMAGES[prod.id]}
                             alt={prod.title}
                             loading="lazy"
                             className="absolute inset-0 w-full h-full object-cover transition duration-500 group-hover:scale-105"
@@ -1772,15 +1859,6 @@ export default function VibeLoomMarketplace() {
                   Approved independent stores governed by Row Level Security & quality checks
                 </p>
               </div>
-              <button
-                onClick={() => {
-                  setActivePortal('vendor_hub');
-                  setVendorTab('register');
-                }}
-                className="text-xs font-bold text-[#6C3CE9] hover:underline"
-              >
-                Become a Vendor →
-              </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {approvedVendors.map((v) => {
@@ -1802,13 +1880,10 @@ export default function VibeLoomMarketplace() {
                     <div className="mt-4 pt-3 border-t border-purple-50 flex items-center justify-between text-xs">
                       <span className="font-semibold text-gray-600">{vendorProdCount} Live Styles</span>
                       <button
-                        onClick={() => {
-                          setActivePortal('vendor_hub');
-                          switchRole('vendor', v.id);
-                        }}
+                        onClick={() => { setSelectedBrand(v.name); setSelectedCategory('All'); document.getElementById('catalog-grid')?.scrollIntoView({ behavior: 'smooth' }); }}
                         className="font-bold text-[#6C3CE9] hover:underline"
                       >
-                        Open Storefront Studio →
+                        Shop this brand →
                       </button>
                     </div>
                   </div>
@@ -1831,7 +1906,7 @@ export default function VibeLoomMarketplace() {
                       className="bg-white rounded-xl p-3 border border-purple-100 flex flex-col justify-between"
                     >
                       <div>
-                    <img src={PRODUCT_IMAGES[p.id]} alt={p.title} className="h-16 w-full rounded-lg object-cover mb-2" loading="lazy" />
+                    <img src={p.image || PRODUCT_IMAGES[p.id]} alt={p.title} className="h-16 w-full rounded-lg object-cover mb-2" loading="lazy" />
                         <div className="text-[10px] font-bold text-[#6C3CE9]">{p.brand}</div>
                         <div className="text-xs font-bold line-clamp-1">{p.title}</div>
                       </div>
@@ -1891,7 +1966,7 @@ export default function VibeLoomMarketplace() {
                     Order {orderSuccessToast.id} Placed ({orderSuccessToast.paymentMethod})
                   </div>
                   <div className="text-emerald-700">
-                    Total Paid / Payable: ₹{orderSuccessToast.total.toLocaleString('en-IN')} • Track live progress below.
+                    Order total: ₹{orderSuccessToast.total.toLocaleString('en-IN')} • Track live progress below.
                   </div>
                 </div>
               </div>
@@ -1921,20 +1996,13 @@ export default function VibeLoomMarketplace() {
                     <div className="text-right">
                       <div className="font-black text-base">₹{ord.total.toLocaleString('en-IN')}</div>
                       <div className="flex items-center gap-2 mt-1.5">
-                        {ord.status !== 'Cancelled' && ord.status !== 'Delivered' && ord.status !== 'Return Requested' && (
+                        <button onClick={() => openInvoice(ord.id)} className="px-3 py-1 rounded-lg text-[11px] font-bold bg-purple-50 text-[#6C3CE9] hover:bg-purple-100">Invoice</button>
+                        {ord.can_cancel && (
                           <button
                             onClick={() => handleCancelOrder(ord.id)}
                             className="px-3 py-1 rounded-lg text-[11px] font-bold bg-rose-50 text-rose-600 hover:bg-rose-100"
                           >
                             Cancel Order
-                          </button>
-                        )}
-                        {(ord.status === 'Delivered' || ord.status === 'In Transit') && (
-                          <button
-                            onClick={() => handleReturnOrder(ord.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-bold bg-amber-50 text-amber-800 hover:bg-amber-100"
-                          >
-                            <RotateCcw className="w-3 h-3" /> Request Return
                           </button>
                         )}
                       </div>
@@ -1974,6 +2042,7 @@ export default function VibeLoomMarketplace() {
                           </span>
                         </div>
                         <span className="font-bold">₹{(it.price * it.qty).toLocaleString('en-IN')}</span>
+                        {ord.status === 'Delivered' && ord.paymentStatus === 'paid' && it.orderItemId && <button onClick={() => handleReturnOrder(ord.id, it)} className="ml-3 inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800"><RotateCcw className="h-3 w-3" /> Return this item</button>}
                       </div>
                     ))}
                   </div>
@@ -1993,9 +2062,9 @@ export default function VibeLoomMarketplace() {
                   return (
                     <div key={pid} className="bg-white rounded-2xl p-4 border border-purple-100">
                       <div className="flex items-center gap-3">
-                        {PRODUCT_IMAGES[p.id] ? (
+                        {p.image || PRODUCT_IMAGES[p.id] ? (
                           <img
-                            src={PRODUCT_IMAGES[p.id]}
+                            src={p.image || PRODUCT_IMAGES[p.id]}
                             alt={p.title}
                             className="h-24 w-20 shrink-0 rounded-xl object-cover"
                             loading="lazy"
@@ -2051,7 +2120,7 @@ export default function VibeLoomMarketplace() {
       {/* ==========================================
           PORTAL 3: VENDOR DASHBOARD (RLS PROTECTED)
       ========================================== */}
-      {activePortal === 'vendor_hub' && (
+      {activePortal === 'vendor_hub' && authToken && authUser.role === 'vendor' && (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8">
           {/* RLS Approval Banner */}
           <div
@@ -2074,29 +2143,18 @@ export default function VibeLoomMarketplace() {
                 </div>
                 <p className="mt-0.5">
                   {currentVendor.status === 'approved'
-                    ? `Supabase RLS Policy Active: Approved vendor can publish products & manage stock. Commission rate: ${currentVendor.commissionRate}%.`
-                    : 'Supabase RLS Policy Blocked Publishing: Your vendor account is pending Admin approval. Switch to Admin in the top bar to approve this vendor and unlock product publishing.'}
+                    ? 'Your approved vendor account can publish products and manage inventory through the API.'
+                    : 'Your vendor account is awaiting approval. Product publishing stays locked until an administrator approves it.'}
                 </p>
               </div>
             </div>
-            {currentVendor.status !== 'approved' && (
-              <button
-                onClick={() => {
-                  switchRole('admin');
-                  setAdminTab('vendors');
-                }}
-                className="px-4 py-2 rounded-xl bg-[#222222] text-[#FFB547] text-xs font-extrabold"
-              >
-                Review in Admin Queue →
-              </button>
-            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl font-black">Vendor Studio & Earnings</h1>
               <p className="text-xs text-gray-500">
-                GSTIN: {currentVendor.gstin} • Bank: {currentVendor.bankAccount} • Doc: {currentVendor.docName}
+                {currentVendor.storeName} • Account status: {currentVendor.status}
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -2104,7 +2162,6 @@ export default function VibeLoomMarketplace() {
                 { id: 'products', label: 'Products & Stock' },
                 { id: 'orders', label: 'Customer Orders' },
                 { id: 'earnings', label: 'Sales & Commission' },
-                { id: 'register', label: 'Vendor Registration' },
               ].map((t) => (
                 <button
                   key={t.id}
@@ -2124,21 +2181,21 @@ export default function VibeLoomMarketplace() {
           {/* Vendor Earnings Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
             <div className="bg-white rounded-2xl p-5 border border-purple-100">
-              <div className="text-xs text-gray-500 font-semibold">Net Vendor Earnings</div>
+              <div className="text-xs text-gray-500 font-semibold">Delivered Subtotal (30 days)</div>
               <div className="text-2xl font-black text-[#6C3CE9] mt-1">
-                ₹{currentVendor.totalEarnings.toLocaleString('en-IN')}
+                ₹{Number(vendorDashboard?.delivered_subtotal || 0).toLocaleString('en-IN')}
               </div>
             </div>
             <div className="bg-white rounded-2xl p-5 border border-purple-100">
-              <div className="text-xs text-gray-500 font-semibold">Pending Settlement</div>
+              <div className="text-xs text-gray-500 font-semibold">Customer Refunds</div>
               <div className="text-2xl font-black text-[#222222] mt-1">
-                ₹{currentVendor.pendingPayout.toLocaleString('en-IN')}
+                ₹{Number(vendorDashboard?.customer_refunds || 0).toLocaleString('en-IN')}
               </div>
             </div>
             <div className="bg-white rounded-2xl p-5 border border-purple-100">
-              <div className="text-xs text-gray-500 font-semibold">Platform Commission Rate</div>
+              <div className="text-xs text-gray-500 font-semibold">Active Products</div>
               <div className="text-2xl font-black text-amber-600 mt-1">
-                {currentVendor.commissionRate}%
+                {Number(vendorDashboard?.active_products || 0)}
               </div>
             </div>
           </div>
@@ -2259,8 +2316,8 @@ export default function VibeLoomMarketplace() {
                             <input
                               type="number"
                               min="0"
-                              value={p.stock}
-                              onChange={(e) => handleVendorStockChange(p.id, e.target.value)}
+                              defaultValue={p.stock}
+                              onBlur={(e) => { if (Number(e.currentTarget.value) !== p.stock) handleVendorStockChange(p.id, e.currentTarget.value); }}
                               className="w-20 px-2 py-1 rounded-lg border border-purple-200 bg-[#FAF9FC] font-bold"
                             />
                           </td>
@@ -2285,6 +2342,9 @@ export default function VibeLoomMarketplace() {
                       {matching.map((m) => `${m.title} (${m.size} × ${m.qty})`).join(', ')}
                     </div>
                     <span className="font-bold text-[#6C3CE9]">{o.status}</span>
+                    {o.rawStatus === 'pending' && <button onClick={() => handleVendorOrderStatus(o, 'confirmed')} className="rounded-lg bg-[#6C3CE9] px-3 py-1.5 text-white font-bold">Confirm</button>}
+                    {o.rawStatus === 'confirmed' && <button onClick={() => handleVendorOrderStatus(o, 'shipped')} className="rounded-lg bg-[#6C3CE9] px-3 py-1.5 text-white font-bold">Ship order</button>}
+                    {o.rawStatus === 'shipped' && <button onClick={() => handleVendorOrderStatus(o, 'delivered')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white font-bold">Mark delivered</button>}
                   </div>
                 );
               })}
@@ -2294,14 +2354,11 @@ export default function VibeLoomMarketplace() {
           {vendorTab === 'earnings' && (
             <div className="bg-white rounded-2xl p-5 border border-purple-100 text-xs space-y-2">
               <h3 className="font-black text-base">Sales & Commission Breakdown</h3>
-              <p className="text-gray-600">
-                Commission Tier: <strong>{currentVendor.commissionRate}%</strong> platform fee on gross item sales.
-                Payouts settle weekly to <strong>{currentVendor.bankAccount}</strong>.
-              </p>
+              <p className="text-gray-600">Sales totals are gross merchandise value before discounts, shipping, and tax. The API does not provide payout calculations.</p>
               <div className="p-4 rounded-xl bg-[#FAF9FC] mt-3 flex items-center justify-between">
-                <span className="font-bold">Cumulative Net Earnings</span>
+                <span className="font-bold">Delivered Subtotal for {vendorDashboard?.range || '30d'}</span>
                 <span className="text-base font-black text-[#6C3CE9]">
-                  ₹{currentVendor.totalEarnings.toLocaleString('en-IN')}
+                  ₹{Number(vendorDashboard?.delivered_subtotal || 0).toLocaleString('en-IN')}
                 </span>
               </div>
             </div>
@@ -2387,13 +2444,13 @@ export default function VibeLoomMarketplace() {
       {/* ==========================================
           PORTAL 4: ADMIN DASHBOARD
       ========================================== */}
-      {activePortal === 'admin_hub' && (
+      {activePortal === 'admin_hub' && authToken && authUser.role === 'admin' && (
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl font-black">Marketplace Admin Control Center</h1>
               <p className="text-xs text-gray-500">
-                Manage vendor approvals, product RLS visibility, orders, commissions, coupons, and hero banners
+                Manage vendor approvals, product visibility, orders, categories, and coupons
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -2445,54 +2502,10 @@ export default function VibeLoomMarketplace() {
                 </div>
               </div>
 
-              {/* Simple Bar Chart + Commission Settings */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div className="lg:col-span-2 bg-white rounded-2xl p-6 border border-purple-100">
-                  <h3 className="font-black text-base mb-4">Weekly Sales & Vendor Volume (₹k)</h3>
-                  <div className="grid grid-cols-6 gap-3 items-end h-44 pt-4">
-                    {[
-                      { day: 'Mon', val: 42 },
-                      { day: 'Tue', val: 58 },
-                      { day: 'Wed', val: 51 },
-                      { day: 'Thu', val: 76 },
-                      { day: 'Fri', val: 92 },
-                      { day: 'Sat', val: 110 },
-                    ].map((bar) => (
-                      <div key={bar.day} className="flex flex-col items-center h-full justify-end gap-1.5">
-                        <span className="text-[10px] font-bold text-[#6C3CE9]">₹{bar.val}k</span>
-                        <div
-                          style={{ height: `${Math.min(100, bar.val * 0.85)}%` }}
-                          className="w-full rounded-t-xl bg-gradient-to-t from-[#6C3CE9] to-[#9B6DFF]"
-                        />
-                        <span className="text-xs font-semibold text-gray-500">{bar.day}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-2xl p-6 border border-purple-100 space-y-3">
-                  <h3 className="font-black text-base">Default Commission Settings</h3>
-                  <p className="text-xs text-gray-500">
-                    Set the default commission % applied to newly onboarded vendors.
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="1"
-                      max="40"
-                      value={commissionInput}
-                      onChange={(e) => setCommissionInput(Number(e.target.value))}
-                      className="w-24 px-3 py-2 rounded-xl border border-purple-200 bg-[#FAF9FC] font-bold text-sm"
-                    />
-                    <span className="text-sm font-bold">%</span>
-                  </div>
-                  <button
-                    onClick={() => notify(`Default vendor commission updated to ${commissionInput}%`)}
-                    className="w-full py-2.5 rounded-xl bg-[#6C3CE9] text-white text-xs font-extrabold"
-                  >
-                    Save Commission Rate
-                  </button>
-                </div>
+              <div className="bg-white rounded-2xl p-6 border border-purple-100">
+                <h3 className="font-black text-base mb-3">Order Status Summary</h3>
+                {orders.length === 0 ? <p className="text-xs text-gray-500">No orders are available for this account yet.</p> : <div className="flex flex-wrap gap-2">{Object.entries(orders.reduce((counts, order) => ({ ...counts, [order.status]: (counts[order.status] || 0) + 1 }), {})).map(([status, count]) => <div key={status} className="rounded-xl bg-[#FAF9FC] border border-purple-100 px-4 py-3 text-xs"><span className="font-bold">{status}</span><span className="ml-2 text-[#6C3CE9] font-black">{count}</span></div>)}</div>}
+                <p className="mt-3 text-[11px] text-gray-500">Marketplace dashboard data is loaded from the admin API; this screen does not expose a commission settings endpoint.</p>
               </div>
             </div>
           )}
@@ -2520,9 +2533,7 @@ export default function VibeLoomMarketplace() {
                         {v.status}
                       </span>
                     </div>
-                    <div className="text-gray-500 mt-1">
-                      Owner: {v.ownerName} • GSTIN: {v.gstin} • Doc: {v.docName} • Commission: {v.commissionRate}%
-                    </div>
+                    <div className="text-gray-500 mt-1">Owner: {v.ownerName} • {v.email}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -2596,6 +2607,7 @@ export default function VibeLoomMarketplace() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="font-bold">₹{o.total.toLocaleString('en-IN')}</span>
+                    <button onClick={() => openInvoice(o.id, true)} className="px-2.5 py-1 rounded-lg bg-purple-50 text-[#6C3CE9] font-bold">Invoice</button>
                     <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-[#6C3CE9] font-bold">
                       {o.status}
                     </span>
@@ -2628,18 +2640,9 @@ export default function VibeLoomMarketplace() {
                 </div>
               </form>
 
-              <form onSubmit={handleAddBrand} className="bg-white rounded-2xl p-5 border border-purple-100 space-y-3">
-                <h3 className="font-black text-base">Brand Management</h3>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newBrandName}
-                    onChange={(e) => setNewBrandName(e.target.value)}
-                    placeholder="New brand name"
-                    className="flex-1 px-3 py-2 rounded-xl border border-purple-100 bg-[#FAF9FC]"
-                  />
-                  <button className="px-4 py-2 rounded-xl bg-[#6C3CE9] text-white font-bold">Add</button>
-                </div>
+              <div className="bg-white rounded-2xl p-5 border border-purple-100 space-y-3">
+                <h3 className="font-black text-base">Brands in the Live Catalog</h3>
+                <p className="text-gray-500">Brand names come from approved vendor listings. The API has no standalone brand management endpoint.</p>
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   {brands.map((b) => (
                     <span key={b.id} className="px-2.5 py-1 rounded-full bg-[#FAF9FC] border border-purple-100 font-bold">
@@ -2647,7 +2650,7 @@ export default function VibeLoomMarketplace() {
                     </span>
                   ))}
                 </div>
-              </form>
+              </div>
             </div>
           )}
 
@@ -2696,43 +2699,7 @@ export default function VibeLoomMarketplace() {
               {/* Hero Banners */}
               <div className="bg-white rounded-2xl p-5 border border-purple-100 space-y-4">
                 <h3 className="font-black text-base">Promotional Hero Banners</h3>
-                <form onSubmit={handleAddBanner} className="space-y-2">
-                  <input
-                    type="text"
-                    required
-                    value={newBannerForm.title}
-                    onChange={(e) => setNewBannerForm({ ...newBannerForm, title: e.target.value })}
-                    placeholder="Hero Banner Headline"
-                    className="w-full px-3 py-2 rounded-xl border border-purple-100 bg-[#FAF9FC]"
-                  />
-                  <input
-                    type="text"
-                    value={newBannerForm.subtitle}
-                    onChange={(e) => setNewBannerForm({ ...newBannerForm, subtitle: e.target.value })}
-                    placeholder="Supporting subheadline"
-                    className="w-full px-3 py-2 rounded-xl border border-purple-100 bg-[#FAF9FC]"
-                  />
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newBannerForm.discountText}
-                      onChange={(e) => setNewBannerForm({ ...newBannerForm, discountText: e.target.value })}
-                      placeholder="Offer tag"
-                      className="flex-1 px-3 py-2 rounded-xl border border-purple-100 bg-[#FAF9FC]"
-                    />
-                    <button className="px-4 py-2 rounded-xl bg-[#FFB547] text-[#222222] font-extrabold">
-                      Publish Banner
-                    </button>
-                  </div>
-                </form>
-                <div className="space-y-2">
-                  {banners.map((b) => (
-                    <div key={b.id} className="p-2.5 rounded-xl bg-[#FAF9FC] flex items-center justify-between">
-                      <span className="font-bold truncate">{b.title}</span>
-                      <span className="text-[11px] font-bold text-[#6C3CE9] shrink-0">{b.discountText}</span>
-                    </div>
-                  ))}
-                </div>
+                <p className="text-xs text-gray-500">Banner publishing is not available in the documented API. The current hero is a storefront presentation and cannot be saved from this panel.</p>
               </div>
             </div>
           )}
@@ -2743,46 +2710,25 @@ export default function VibeLoomMarketplace() {
           12. NEWSLETTER & FOOTER
       ========================================== */}
       <footer className="bg-[#222222] text-white mt-14">
-        <div className="max-w-7xl mx-auto px-4 py-10 grid grid-cols-1 md:grid-cols-4 gap-8 text-xs">
+        <div className="max-w-7xl mx-auto px-4 py-10 grid grid-cols-1 md:grid-cols-3 gap-8 text-xs">
           <div className="md:col-span-2 space-y-3">
-            <div className="font-black text-xl">
-              VIBE <span className="text-[#FFB547]">//</span> LOOM
+            <div className="flex items-center gap-3 font-black text-xl">
+              <img src="./vibeloom-mark.svg" alt="" className="h-10 w-10 rounded-xl" />
+              <span>VIBE <span className="text-[#FFB547]">//</span> LOOM</span>
             </div>
             <p className="text-gray-400 max-w-md leading-relaxed">
-              Modern multi-vendor fashion marketplace built for React + Vite + Tailwind CSS + Supabase PostgreSQL/Auth/Storage with Razorpay & COD checkout.
+              Multi-vendor fashion marketplace. Product, account, wishlist, cart, and order data are connected to the VibeLoom API.
             </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                notify('Subscribed to VIBE // LOOM style drops & VIP coupons!');
-              }}
-              className="flex max-w-sm gap-2 pt-1"
-            >
-              <input
-                type="email"
-                required
-                placeholder="Enter email for style drops"
-                className="flex-1 px-3.5 py-2 rounded-full bg-white/10 border border-white/15 text-white placeholder:text-gray-400 focus:outline-none"
-              />
-              <button className="px-4 py-2 rounded-full bg-[#6C3CE9] hover:bg-[#582BD1] font-bold">
-                Join
-              </button>
-            </form>
+            <p className="text-gray-500 text-[11px]">Newsletter signup is not available through the current API.</p>
           </div>
 
           <div className="space-y-2">
             <div className="font-bold text-[#FFB547] uppercase tracking-wider text-[11px]">Shopper</div>
-            <button onClick={() => setActivePortal('storefront')} className="block text-gray-300 hover:text-white">Storefront</button>
+            <button onClick={() => { setActivePortal('storefront'); navigatePanel('storefront'); }} className="block text-gray-300 hover:text-white">Storefront</button>
             <button onClick={() => setShowCompareModal(true)} className="block text-gray-300 hover:text-white">Compare Styles</button>
             <button onClick={() => { setActivePortal('customer_hub'); setCustomerTab('orders'); }} className="block text-gray-300 hover:text-white">Track Orders</button>
           </div>
 
-          <div className="space-y-2">
-            <div className="font-bold text-[#FFB547] uppercase tracking-wider text-[11px]">Partners & RLS</div>
-            <button onClick={() => { setActivePortal('vendor_hub'); setVendorTab('register'); }} className="block text-gray-300 hover:text-white">Sell on VIBE // LOOM</button>
-            <button onClick={() => setActivePortal('vendor_hub')} className="block text-gray-300 hover:text-white">Vendor Dashboard</button>
-            <button onClick={() => setActivePortal('admin_hub')} className="block text-gray-300 hover:text-white">Admin Console</button>
-          </div>
         </div>
         <div className="border-t border-white/10 text-center py-4 text-[11px] text-gray-400">
           © 2026 VIBE // LOOM Marketplace. All rights reserved.
@@ -2809,13 +2755,13 @@ export default function VibeLoomMarketplace() {
                 </div>
               ) : (
                 <div className="space-y-3 my-4">
-                  {cartDetailed.map((row, idx) => (
-                    <div key={`${row.productId}-${row.size}-${row.color}`} className="p-3.5 rounded-2xl bg-[#FAF9FC] border border-purple-100 flex items-center justify-between gap-3">
+                  {cartDetailed.map((row) => (
+                    <div key={row.itemId || `${row.productId}-${row.size}-${row.color}`} className="p-3.5 rounded-2xl bg-[#FAF9FC] border border-purple-100 flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="text-[10px] font-bold text-[#6C3CE9]">{row.product.brand}</div>
                         <div className="font-bold text-xs truncate">{row.product.title}</div>
                         <div className="text-[11px] text-gray-500 mt-0.5">
-                          Size: {row.size} • {row.color}
+                          {row.size || row.variantLabel ? `Size: ${row.size || row.variantLabel}` : 'Standard item'}{row.color ? ` • ${row.color}` : ''}
                         </div>
                         <div className="font-black text-xs mt-1">
                           ₹{row.lineTotal.toLocaleString('en-IN')}
@@ -2823,14 +2769,14 @@ export default function VibeLoomMarketplace() {
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
-                          onClick={() => updateCartQty(idx, -1)}
+                          onClick={() => updateCartQty(row, -1)}
                           className="w-6 h-6 rounded-full bg-white border border-purple-200 font-bold text-xs"
                         >
                           -
                         </button>
                         <span className="text-xs font-bold w-4 text-center">{row.qty}</span>
                         <button
-                          onClick={() => updateCartQty(idx, 1)}
+                          onClick={() => updateCartQty(row, 1)}
                           className="w-6 h-6 rounded-full bg-white border border-purple-200 font-bold text-xs"
                         >
                           +
@@ -2850,7 +2796,7 @@ export default function VibeLoomMarketplace() {
                       type="text"
                       value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value)}
-                      placeholder="Try FIRST30 or FLAT500"
+                      placeholder="Enter a coupon code"
                       className="flex-1 px-3 py-2 rounded-xl border border-purple-200 bg-white text-xs uppercase font-bold"
                     />
                     <button
@@ -2872,9 +2818,9 @@ export default function VibeLoomMarketplace() {
                     ))}
                   </div>
                   {couponError && <p className="text-[11px] text-rose-600 font-semibold">{couponError}</p>}
-                  {appliedCoupon && discountAmount > 0 && (
+                  {appliedCoupon && displayDiscount > 0 && (
                     <p className="text-[11px] text-emerald-700 font-bold">
-                      ✓ {appliedCoupon.code} saved you ₹{discountAmount.toLocaleString('en-IN')}
+                      ✓ {appliedCoupon.code} saved you ₹{displayDiscount.toLocaleString('en-IN')}
                     </p>
                   )}
                 </div>
@@ -2885,18 +2831,19 @@ export default function VibeLoomMarketplace() {
               <div className="pt-4 border-t border-purple-100 space-y-2 text-xs">
                 <div className="flex justify-between">
                   <span className="text-gray-500">Subtotal</span>
-                  <span className="font-bold">₹{subtotal.toLocaleString('en-IN')}</span>
+                  <span className="font-bold">₹{displaySubtotal.toLocaleString('en-IN')}</span>
                 </div>
-                {discountAmount > 0 && (
+                {displayDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-bold">
                     <span>Coupon Discount</span>
-                    <span>-₹{discountAmount.toLocaleString('en-IN')}</span>
+                    <span>-₹{displayDiscount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
                 <div className="flex justify-between">
                   <span className="text-gray-500">Delivery</span>
-                  <span className="font-bold">{deliveryFee === 0 ? 'FREE' : `₹${deliveryFee}`}</span>
+                  <span className="font-bold">{displayDelivery === 0 ? 'FREE' : `₹${displayDelivery.toLocaleString('en-IN')}`}</span>
                 </div>
+                {displayTax > 0 && <div className="flex justify-between"><span className="text-gray-500">Tax</span><span className="font-bold">₹{displayTax.toLocaleString('en-IN')}</span></div>}
                 <div className="flex justify-between text-base font-black pt-2 border-t border-purple-100">
                   <span>Total Payable</span>
                   <span>₹{finalPayable.toLocaleString('en-IN')}</span>
@@ -2905,7 +2852,7 @@ export default function VibeLoomMarketplace() {
                   onClick={() => setShowCheckoutModal(true)}
                   className="w-full mt-2 py-3 rounded-xl bg-[#6C3CE9] hover:bg-[#582BD1] text-white font-extrabold text-sm shadow-md"
                 >
-                  Proceed to Checkout (Razorpay / COD)
+                  Proceed to Checkout (Cash on Delivery)
                 </button>
               </div>
             )}
@@ -2965,6 +2912,14 @@ export default function VibeLoomMarketplace() {
               <input
                 type="text"
                 required
+                value={shippingAddress.state}
+                onChange={(e) => setShippingAddress({ ...shippingAddress, state: e.target.value })}
+                placeholder="State"
+                className="px-3 py-2 rounded-xl border border-purple-200 bg-[#FAF9FC]"
+              />
+              <input
+                type="text"
+                required
                 value={shippingAddress.pincode}
                 onChange={(e) => setShippingAddress({ ...shippingAddress, pincode: e.target.value })}
                 placeholder="PIN Code"
@@ -2972,66 +2927,21 @@ export default function VibeLoomMarketplace() {
               />
             </div>
 
-            {/* Payment Mode: Razorpay vs COD */}
+            {/* Payment method supported by the current order API */}
             <div className="space-y-2 pt-1">
               <div className="font-bold">Select Payment Method</div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('razorpay')}
-                  className={`p-3 rounded-2xl border text-left transition ${
-                    paymentMethod === 'razorpay'
-                      ? 'border-[#6C3CE9] bg-purple-50 font-bold'
-                      : 'border-gray-200 bg-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 font-black text-[#6C3CE9]">
-                    <CreditCard className="w-4 h-4" /> Razorpay
-                  </div>
-                  <div className="text-[11px] text-gray-500 mt-0.5">UPI, Cards, Netbanking</div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('cod')}
-                  className={`p-3 rounded-2xl border text-left transition ${
-                    paymentMethod === 'cod'
-                      ? 'border-[#6C3CE9] bg-purple-50 font-bold'
-                      : 'border-gray-200 bg-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 font-black text-[#222222]">
-                    <Truck className="w-4 h-4 text-[#FFB547]" /> Cash on Delivery
-                  </div>
-                  <div className="text-[11px] text-gray-500 mt-0.5">Pay when delivered</div>
-                </button>
+              <div className="p-3 rounded-2xl border border-[#6C3CE9] bg-purple-50">
+                <div className="flex items-center gap-1.5 font-black text-[#222222]"><Truck className="w-4 h-4 text-[#FFB547]" /> Cash on Delivery</div>
+                <div className="text-[11px] text-gray-500 mt-0.5">Pay when delivered</div>
               </div>
-
-              {paymentMethod === 'razorpay' && (
-                <div className="p-3 rounded-xl bg-[#FAF9FC] border border-purple-100 flex items-center gap-2">
-                  {['UPI', 'Credit/Debit Card', 'Netbanking'].map((m) => (
-                    <button
-                      type="button"
-                      key={m}
-                      onClick={() => setRazorpayMethod(m)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                        razorpayMethod === m ? 'bg-[#6C3CE9] text-white' : 'bg-white border border-purple-100'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
 
             <button
               type="submit"
+              disabled={isPlacingOrder}
               className="w-full py-3 rounded-xl bg-[#6C3CE9] hover:bg-[#582BD1] text-white font-extrabold text-sm"
             >
-              {paymentMethod === 'razorpay'
-                ? `Pay ₹${finalPayable.toLocaleString('en-IN')} via Razorpay`
-                : `Place COD Order (₹${finalPayable.toLocaleString('en-IN')})`}
+              {isPlacingOrder ? 'Placing order…' : `Place COD Order (₹${finalPayable.toLocaleString('en-IN')})`}
             </button>
           </form>
         </div>
@@ -3134,42 +3044,22 @@ export default function VibeLoomMarketplace() {
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-center justify-between">
-              <h2 className="font-black text-lg">Supabase Auth — Account Access</h2>
-              <button onClick={() => setShowAuthModal(false)}>
+              <h2 className="font-black text-lg">{authForm.role === 'admin' ? 'Admin Sign In' : authForm.role === 'vendor' ? 'Vendor Sign In' : 'Customer Account'}</h2>
+              <button onClick={() => { setShowAuthModal(false); if (panelFromLocation()) { navigatePanel('storefront', true); setActivePortal('storefront'); } }}>
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="flex gap-2 bg-[#FAF9FC] p-1 rounded-xl border border-purple-100">
-              <button
-                onClick={() => setAuthTab('login')}
-                className={`flex-1 py-1.5 rounded-lg font-bold ${authTab === 'login' ? 'bg-[#6C3CE9] text-white' : ''}`}
-              >
-                Sign In
-              </button>
-              <button
-                onClick={() => setAuthTab('register')}
-                className={`flex-1 py-1.5 rounded-lg font-bold ${authTab === 'register' ? 'bg-[#6C3CE9] text-white' : ''}`}
-              >
-                Register
-              </button>
-            </div>
+            {authForm.role !== 'admin' && <div className="flex gap-2 bg-[#FAF9FC] p-1 rounded-xl border border-purple-100">
+              <button onClick={() => setAuthTab('login')} className={`flex-1 py-1.5 rounded-lg font-bold ${authTab === 'login' ? 'bg-[#6C3CE9] text-white' : ''}`}>Sign In</button>
+              <button onClick={() => setAuthTab('register')} className={`flex-1 py-1.5 rounded-lg font-bold ${authTab === 'register' ? 'bg-[#6C3CE9] text-white' : ''}`}>Register</button>
+            </div>}
 
             <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setAuthUser({
-                  id: `usr-${Date.now()}`,
-                  name: authForm.name || 'New Shopper',
-                  email: authForm.email || 'shopper@vibeloom.in',
-                  role: authForm.role,
-                  vendorId: 'v1',
-                });
-                setShowAuthModal(false);
-                notify(`Signed in as ${authForm.name || 'New Shopper'} (${authForm.role})`);
-              }}
+              onSubmit={handleAuthSubmit}
               className="space-y-3"
             >
+              {authTab === 'login' && <button type="button" onClick={() => setAuthForm((prev) => ({ ...prev, email: `${prev.role}@vibeloom.test`, password: 'Admin@12345' }))} className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-left text-[11px] font-bold text-[#6C3CE9]">Use {authForm.role} test account</button>}
               {authTab === 'register' && (
                 <input
                   type="text"
@@ -3196,18 +3086,7 @@ export default function VibeLoomMarketplace() {
                 placeholder="Password"
                 className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]"
               />
-              <div>
-                <label className="block font-bold mb-1">Account Role</label>
-                <select
-                  value={authForm.role}
-                  onChange={(e) => setAuthForm({ ...authForm, role: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-purple-200 bg-[#FAF9FC] font-semibold"
-                >
-                  <option value="customer">Customer</option>
-                  <option value="vendor">Vendor Partner</option>
-                  <option value="admin">Administrator</option>
-                </select>
-              </div>
+              {apiError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{apiError}</p>}
               <button
                 type="submit"
                 className="w-full py-2.5 rounded-xl bg-[#6C3CE9] text-white font-extrabold text-sm"
@@ -3227,7 +3106,7 @@ function ProductRowCard({ product, onAdd, onWish, isWished }) {
   return (
     <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#FAF9FC] border border-purple-100">
       <img
-        src={PRODUCT_IMAGES[product.id]}
+        src={product.image || PRODUCT_IMAGES[product.id]}
         alt={product.title}
         loading="lazy"
         className="w-16 h-16 rounded-xl object-cover shrink-0"
@@ -3254,4 +3133,73 @@ function ProductRowCard({ product, onAdd, onWish, isWished }) {
       </div>
     </div>
   );
+}
+
+function normalizeOrder(order) {
+  const statusMap = { pending: 'Order Placed', confirmed: 'Vendor Packed', shipped: 'In Transit', delivered: 'Delivered', cancelled: 'Cancelled' };
+  const vendorOrders = order.vendor_orders || [];
+  const statuses = vendorOrders.map((row) => row.status);
+  const rawStatus = statuses.includes('shipped') ? 'shipped' : statuses.includes('confirmed') ? 'confirmed' : statuses.includes('delivered') ? 'delivered' : order.status;
+  const status = statusMap[rawStatus] || rawStatus || 'Order Placed';
+  const rawItems = order.items || order.order_items || vendorOrders.flatMap((part) => part.items || part.order_items || []);
+  const items = rawItems.map((line) => ({
+    orderItemId: line.id, productId: String(line.product_id || line.product?.id || ''),
+    title: line.product?.name || line.product_name || line.name || 'Product', brand: line.vendor?.business_name || line.product?.vendor?.business_name || 'VibeLoom',
+    vendorId: String(line.vendor_id || line.vendor?.id || line.product?.vendor_id || ''), size: line.variant_size || line.product?.variant_size || line.variant_label || '', color: line.variant_color || line.product?.variant_color || '', qty: Number(line.quantity || 1), price: Number(line.unit_price || line.price || 0),
+  }));
+  return {
+    ...order, id: String(order.id), rawStatus, date: order.created_at ? new Date(order.created_at).toLocaleDateString() : '',
+    total: Number(order.total || order.total_amount || 0), status,
+    can_cancel: order.can_cancel === true,
+    customerName: [order.customer?.first_name, order.customer?.last_name].filter(Boolean).join(' ') || order.customer?.name || order.user?.name || 'Customer',
+    paymentMethod: order.payment_method === 'cod' ? 'Cash on Delivery (COD)' : order.payment_method || 'COD',
+    paymentStatus: order.payment_status || 'pending', items,
+    trackingSteps: ['Order Placed', 'Vendor Packed', 'In Transit', 'Delivered'],
+    currentStep: Math.max(0, ['pending', 'confirmed', 'shipped', 'delivered'].indexOf(rawStatus)),
+  };
+}
+
+function readQuoteTotals(quote) {
+  const source = quote?.summary || quote?.totals || quote || {};
+  const value = (...keys) => {
+    for (const key of keys) {
+      const number = Number(source[key]);
+      if (source[key] !== undefined && Number.isFinite(number)) return number;
+    }
+    return null;
+  };
+  return {
+    subtotal: value('subtotal', 'subtotal_amount'),
+    discount: value('discount', 'discount_amount', 'coupon_discount'),
+    delivery: value('shipping', 'shipping_amount', 'shipping_fee', 'delivery_fee'),
+    tax: value('tax', 'tax_amount'),
+    total: value('total', 'total_amount', 'grand_total', 'payable_amount'),
+  };
+}
+
+function normalizeVendor(vendor) {
+  const user = vendor.user || {};
+  return {
+    ...vendor, id: String(vendor.id), storeName: vendor.business_name || vendor.store_name || 'Vendor',
+    ownerName: [user.first_name, user.last_name].filter(Boolean).join(' ') || vendor.owner_name || 'Vendor Partner',
+    email: user.email || vendor.email || '', status: vendor.status || (vendor.is_approved ? 'approved' : 'pending'),
+    commissionRate: Number(vendor.commission_rate || 0), totalEarnings: 0, pendingPayout: 0,
+  };
+}
+
+function asList(value) {
+  if (Array.isArray(value)) return value;
+  if (Array.isArray(value?.data)) return value.data;
+  if (Array.isArray(value?.items)) return value.items;
+  return [];
+}
+
+function normalizeCoupon(coupon) {
+  return {
+    ...coupon,
+    code: String(coupon.code || '').toUpperCase(),
+    discountType: coupon.type === 'fixed' ? 'flat' : coupon.type || 'percent',
+    value: Number(coupon.value || 0), minOrder: Number(coupon.min_order_amount || 0),
+    maxDiscount: Number(coupon.max_discount || 0),
+  };
 }
