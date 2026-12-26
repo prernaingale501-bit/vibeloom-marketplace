@@ -53,7 +53,7 @@ const INITIAL_BANNERS = [
     subtitle: 'Curated contemporary edits from verified independent fashion houses with instant style comparison.',
     cta: 'Shop New Arrivals',
     discountText: 'Explore the latest',
-    bgGradient: 'from-[#6C3CE9] via-[#5329C4] to-[#2B136B]',
+    image: '/images/vibeloom-editorial-hero.jpg',
     accentColor: '#FFB547',
     active: true,
     targetCategory: 'New Arrivals',
@@ -65,7 +65,7 @@ const INITIAL_BANNERS = [
     subtitle: 'Heavyweight organic cottons, linen co-ords, and statement accessories.',
     cta: 'Explore Flash Deals',
     discountText: 'Fresh vendor collections',
-    bgGradient: 'from-[#222222] via-[#3A236E] to-[#6C3CE9]',
+    image: '/images/vibeloom-editorial-hero.jpg',
     accentColor: '#FFB547',
     active: true,
     targetCategory: 'Special Discounts',
@@ -417,7 +417,7 @@ export default function VibeLoomMarketplace() {
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
-  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', role: 'customer' });
+  const [authForm, setAuthForm] = useState({ name: '', email: '', password: '', phone: '', businessName: '', address: '', city: '', state: '', postalCode: '', taxNumber: '', role: 'customer' });
 
   // Active Top-Level Portal View
   const [activePortal, setActivePortal] = useState(() => panelFromLocation() || 'storefront'); // 'storefront' | 'customer_hub' | 'vendor_hub' | 'admin_hub'
@@ -1049,8 +1049,8 @@ export default function VibeLoomMarketplace() {
       const body = authTab === 'login'
         ? { email: authForm.email, password: authForm.password, panel }
         : authForm.role === 'vendor'
-          ? { first_name: authForm.name.trim().split(/\s+/)[0], last_name: authForm.name.trim().split(/\s+/).slice(1).join(' ') || '-', email: authForm.email, phone: '9999999999', password: authForm.password, password_confirmation: authForm.password, business_name: authForm.name.trim(), business_phone: '9999999999', address_line: 'India', city: 'Mumbai', state: 'Maharashtra', postal_code: '400001' }
-          : { first_name: authForm.name.trim().split(/\s+/)[0], last_name: authForm.name.trim().split(/\s+/).slice(1).join(' ') || '-', email: authForm.email, phone: '9999999999', password: authForm.password, password_confirmation: authForm.password };
+          ? { first_name: authForm.name.trim().split(/\s+/)[0], last_name: authForm.name.trim().split(/\s+/).slice(1).join(' ') || '-', email: authForm.email, phone: authForm.phone, password: authForm.password, password_confirmation: authForm.password, business_name: authForm.businessName.trim(), business_phone: authForm.phone, tax_number: authForm.taxNumber.trim() || undefined, address_line: authForm.address.trim(), city: authForm.city.trim(), state: authForm.state.trim(), postal_code: authForm.postalCode.trim() }
+          : { first_name: authForm.name.trim().split(/\s+/)[0], last_name: authForm.name.trim().split(/\s+/).slice(1).join(' ') || '-', email: authForm.email, phone: authForm.phone, password: authForm.password, password_confirmation: authForm.password };
       const result = await api(path, { method: 'POST', body, auth: false });
       if (authTab !== 'login') {
         notify(authForm.role === 'vendor' ? 'Vendor application submitted. Sign in after admin approval.' : 'Account created. Sign in to continue.');
@@ -1089,7 +1089,7 @@ export default function VibeLoomMarketplace() {
     .reduce((sum, o) => sum + o.total, 0);
 
   return (
-    <div className="min-h-screen bg-[#FAF9FC] text-[#222222] font-sans flex flex-col">
+    <div className="min-h-screen bg-[#FBF9F6] text-[#28231F] font-sans flex flex-col">
       {apiError && <div role="status" className="mx-auto mt-3 w-full max-w-7xl px-4"><div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">{apiError}</div></div>}
       {loadingCatalog && <div className="mx-auto mt-2 w-full max-w-7xl px-4 text-xs text-gray-500">Loading live products…</div>}
       {/* Toast Notification */}
@@ -1136,7 +1136,7 @@ export default function VibeLoomMarketplace() {
       {/* ==========================================
           2. LOGO, SEARCH BAR, ACCOUNT, WISHLIST & CART
       ========================================== */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-purple-100 shadow-sm">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-[#EEE7DE] shadow-sm">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
           {/* Brand Logo */}
           <button
@@ -1329,19 +1329,26 @@ export default function VibeLoomMarketplace() {
           {/* 4. HERO PROMOTIONAL SLIDER */}
           <section className="max-w-7xl mx-auto px-4 pt-5">
             <div
-              className={`relative overflow-hidden rounded-3xl bg-gradient-to-r ${currentBanner.bgGradient} text-white p-7 sm:p-12 shadow-lg`}
+              className="relative isolate min-h-[440px] sm:min-h-[460px] overflow-hidden rounded-[28px] bg-[#E9DDCE] text-[#28231F] shadow-[0_18px_45px_-28px_rgba(56,39,22,0.42)]"
             >
-              <div className="max-w-2xl relative z-10">
-                <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur px-3 py-1 rounded-full text-xs font-bold tracking-wider text-[#FFB547] mb-4">
+              <img
+                src={currentBanner.image || '/images/vibeloom-editorial-hero.jpg'}
+                alt="Models wearing contemporary ivory and linen fashion in a sunlit courtyard"
+                className="absolute inset-0 z-0 h-full w-full object-cover object-[58%_center]"
+              />
+              <div className="absolute inset-0 z-0 bg-gradient-to-r from-[#F4EADF]/95 via-[#F4EADF]/78 to-transparent sm:via-[#F4EADF]/58" />
+              <div className="relative z-10 flex min-h-[440px] sm:min-h-[460px] items-center px-6 py-10 sm:px-12 lg:px-14">
+              <div className="max-w-[560px]">
+                <div className="inline-flex items-center gap-2 bg-white/65 backdrop-blur px-3 py-1.5 rounded-full text-[11px] font-bold tracking-wide text-[#8A3E14] mb-4">
                   <Tag className="w-3.5 h-3.5" />
                   <span>{currentBanner.badge}</span>
                   <span>•</span>
                   <span>{currentBanner.discountText}</span>
                 </div>
-                <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
+                <h1 className="font-serif text-[2.6rem] sm:text-[3.3rem] lg:text-[3.6rem] font-semibold tracking-[-0.035em] leading-[1.02] text-[#2B211B]">
                   {currentBanner.title}
                 </h1>
-                <p className="text-sm sm:text-base text-purple-100 mt-3 max-w-xl">
+                <p className="text-sm sm:text-base text-[#45382E] mt-4 max-w-lg leading-relaxed">
                   {currentBanner.subtitle}
                 </p>
                 <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -1350,30 +1357,31 @@ export default function VibeLoomMarketplace() {
                       setSelectedCategory(currentBanner.targetCategory || 'All');
                       document.getElementById('catalog-grid')?.scrollIntoView({ behavior: 'smooth' });
                     }}
-                    className="px-6 py-3 rounded-full bg-[#FFB547] hover:bg-[#ffa826] text-[#222222] font-extrabold text-sm shadow-md transition"
+                    className="px-6 py-3 rounded-full bg-[#79320B] hover:bg-[#642806] text-white font-bold text-sm shadow-md transition"
                   >
                     {currentBanner.cta || 'Shop Collection'}
                   </button>
                   <button
                     onClick={() => setShowCompareModal(true)}
-                    className="px-5 py-3 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur text-white font-semibold text-sm flex items-center gap-2 transition"
+                    className="px-5 py-3 rounded-full border border-[#79320B]/45 bg-white/45 hover:bg-white/70 text-[#5E2B12] font-semibold text-sm flex items-center gap-2 transition"
                   >
-                    <Scale className="w-4 h-4 text-[#FFB547]" />
+                    <Scale className="w-4 h-4 text-[#79320B]" />
                     Compare Styles ({compareIds.length})
                   </button>
                 </div>
               </div>
 
+              </div>
               {/* Slider Arrows & Dots */}
               {activeBanners.length > 1 && (
-                <div className="flex items-center justify-between mt-6 relative z-10">
+                <div className="absolute inset-x-6 bottom-5 sm:inset-x-12 z-10 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {activeBanners.map((b, idx) => (
                       <button
                         key={b.id}
                         onClick={() => setHeroIdx(idx)}
                         className={`h-2 rounded-full transition-all ${
-                          idx === heroIdx % activeBanners.length ? 'w-7 bg-[#FFB547]' : 'w-2 bg-white/40'
+                          idx === heroIdx % activeBanners.length ? 'w-7 bg-[#79320B]' : 'w-2 bg-[#79320B]/30'
                         }`}
                         aria-label={`Slide ${idx + 1}`}
                       />
@@ -1382,13 +1390,13 @@ export default function VibeLoomMarketplace() {
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setHeroIdx((i) => (i - 1 + activeBanners.length) % activeBanners.length)}
-                      className="p-2 rounded-full bg-white/15 hover:bg-white/25"
+                      className="p-2.5 rounded-full bg-white/80 hover:bg-white text-[#28231F] shadow-sm"
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => setHeroIdx((i) => (i + 1) % activeBanners.length)}
-                      className="p-2 rounded-full bg-white/15 hover:bg-white/25"
+                      className="p-2.5 rounded-full bg-white/80 hover:bg-white text-[#28231F] shadow-sm"
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
@@ -1397,17 +1405,17 @@ export default function VibeLoomMarketplace() {
               )}
 
               {/* Decorative Glow */}
-              <div className="hidden md:flex flex-col items-end justify-center absolute right-10 top-1/2 -translate-y-1/2 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-5 w-64">
-                <span className="text-[11px] uppercase tracking-widest text-[#FFB547] font-bold">
+              <div className="hidden md:block absolute right-8 lg:right-10 top-1/2 -translate-y-1/2 bg-[#F8F3ED]/85 backdrop-blur-md border border-white/70 rounded-2xl p-5 w-60 shadow-lg">
+                <span className="text-[11px] uppercase tracking-widest text-[#79320B] font-bold">
                   Live Marketplace
                 </span>
-                <div className="text-3xl font-black mt-1">{publicCatalogProducts.length} Styles</div>
-                <p className="text-xs text-purple-100 mt-1">
+                <div className="text-3xl font-black mt-1 text-[#28231F]">{publicCatalogProducts.length} Styles</div>
+                <p className="text-xs text-[#57483B] mt-1">
                   From {approvedVendors.length} RLS-verified independent vendors
                 </p>
-                <div className="mt-3 pt-3 border-t border-white/15 w-full flex items-center justify-between text-xs">
+                <div className="mt-3 pt-3 border-t border-[#D9CABB] w-full flex items-center justify-between text-xs">
                   <span>Cash on Delivery</span>
-                  <span className="text-[#FFB547] font-bold">14-Day Returns</span>
+                  <span className="text-[#79320B] font-bold">Easy Returns</span>
                 </div>
               </div>
             </div>
@@ -1417,7 +1425,7 @@ export default function VibeLoomMarketplace() {
           <section className="max-w-7xl mx-auto px-4 mt-10">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-xl sm:text-2xl font-black tracking-tight">Shop by Category</h2>
+                <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#28231F]">Shop by Category</h2>
                 <p className="text-xs text-gray-500">Tap a category card to filter live multi-vendor inventory</p>
               </div>
               {selectedCategory !== 'All' && (
@@ -1439,25 +1447,16 @@ export default function VibeLoomMarketplace() {
                       setSelectedCategory(active ? 'All' : cat.name);
                       document.getElementById('catalog-grid')?.scrollIntoView({ behavior: 'smooth' });
                     }}
-                    className={`group rounded-2xl p-4 text-left border transition ${
+                    className={`group min-h-[128px] rounded-2xl p-4 text-left border transition ${
                       active
-                        ? 'bg-[#6C3CE9] text-white border-[#6C3CE9] shadow-md'
-                        : 'bg-white text-[#222222] border-purple-100 hover:border-[#6C3CE9]'
+                        ? 'bg-[#F1E4D6] text-[#28231F] border-[#9D5A31] shadow-sm'
+                        : 'bg-white text-[#28231F] border-[#E9E3DC] hover:border-[#B67B54] hover:-translate-y-0.5 hover:shadow-sm'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-2xl">{cat.emoji}</span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          active ? 'bg-[#FFB547] text-[#222222]' : 'bg-[#FAF9FC] text-[#6C3CE9]'
-                        }`}
-                      >
-                        {cat.tag}
-                      </span>
-                    </div>
+                    <Sparkles className={`w-5 h-5 mb-4 ${active ? 'text-[#79320B]' : 'text-[#39332D]'}`} />
                     <div className="font-bold text-sm">{cat.name}</div>
-                    <div className={`text-xs mt-0.5 ${active ? 'text-purple-200' : 'text-gray-500'}`}>
-                      {cat.count}+ items
+                    <div className={`text-xs mt-1 ${active ? 'text-[#71543F]' : 'text-gray-500'}`}>
+                      {publicCatalogProducts.filter((product) => product.category?.toLowerCase().includes(cat.name.split(' ')[0].toLowerCase())).length}+ items
                     </div>
                   </button>
                 );
@@ -3041,59 +3040,79 @@ export default function VibeLoomMarketplace() {
           AUTH / USER REGISTRATION & LOGIN MODAL
       ========================================== */}
       {showAuthModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 text-xs">
+        <div className="fixed inset-0 z-50 bg-[#18151f]/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) { setShowAuthModal(false); if (panelFromLocation()) { navigatePanel('storefront', true); setActivePortal('storefront'); } } }}>
+          <div role="dialog" aria-modal="true" aria-labelledby="auth-title" className="grid grid-cols-1 md:grid-cols-5 bg-white rounded-3xl max-w-5xl w-full max-h-[94vh] overflow-y-auto shadow-2xl">
+            <section className="relative overflow-hidden bg-gradient-to-br from-[#6C3CE9] via-[#5528C5] to-[#24105E] text-white p-6 sm:p-8 md:col-span-2 md:flex md:flex-col md:justify-between">
+              <div className="absolute -right-16 -bottom-20 h-64 w-64 rounded-full border border-white/10" />
+              <div className="relative z-10 flex items-center gap-3">
+                <img src="./vibeloom-mark.svg" alt="" className="h-12 w-12 rounded-2xl" />
+                <div className="font-black text-xl">VIBE <span className="text-[#FFB547]">//</span> LOOM</div>
+              </div>
+              <div className="relative z-10 mt-6 md:mt-12">
+                <p className="text-[10px] uppercase tracking-[0.22em] font-bold text-[#FFB547]">Your marketplace account</p>
+                <h3 className="mt-3 text-2xl sm:text-3xl font-black leading-tight">Good style starts with a good fit.</h3>
+                <p className="mt-3 text-sm text-purple-100">Save your favorites, manage your orders, and get back to the styles you love.</p>
+                <div className="mt-6 space-y-2 text-xs text-purple-100">
+                  <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#FFB547]" />Personalized account access</div>
+                  <div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#FFB547]" />Orders and saved styles in one place</div>
+                </div>
+              </div>
+              <div className="relative z-10 mt-6 text-[10px] uppercase tracking-widest text-purple-200">{authForm.role} access</div>
+            </section>
+
+            <div className="p-5 sm:p-8 md:col-span-3 overflow-y-auto text-xs">
             <div className="flex items-center justify-between">
-              <h2 className="font-black text-lg">{authForm.role === 'admin' ? 'Admin Sign In' : authForm.role === 'vendor' ? 'Vendor Sign In' : 'Customer Account'}</h2>
+              <div>
+                <h2 id="auth-title" className="font-black text-2xl">{authTab === 'login' ? 'Welcome back' : authForm.role === 'vendor' ? 'Join as a vendor' : 'Create your account'}</h2>
+                <p className="mt-1 text-xs text-gray-500">{authTab === 'login' ? 'Sign in to continue to your account.' : 'A few details and you’re ready to get started.'}</p>
+              </div>
               <button onClick={() => { setShowAuthModal(false); if (panelFromLocation()) { navigatePanel('storefront', true); setActivePortal('storefront'); } }}>
-                <X className="w-5 h-5" />
+                <X className="w-5 h-5" aria-label="Close account dialog" />
               </button>
             </div>
 
-            {authForm.role !== 'admin' && <div className="flex gap-2 bg-[#FAF9FC] p-1 rounded-xl border border-purple-100">
+            <p className="text-xs text-gray-500">{authTab === 'login' ? 'Sign in to continue' : 'Create your VibeLoom account'} · {authForm.role === 'admin' ? 'Administrator' : authForm.role === 'vendor' ? 'Vendor' : 'Customer'}</p>
+            <div className="flex gap-2 bg-[#FAF9FC] p-1 rounded-xl border border-purple-100">
               <button onClick={() => setAuthTab('login')} className={`flex-1 py-1.5 rounded-lg font-bold ${authTab === 'login' ? 'bg-[#6C3CE9] text-white' : ''}`}>Sign In</button>
               <button onClick={() => setAuthTab('register')} className={`flex-1 py-1.5 rounded-lg font-bold ${authTab === 'register' ? 'bg-[#6C3CE9] text-white' : ''}`}>Register</button>
-            </div>}
+            </div>
 
             <form
               onSubmit={handleAuthSubmit}
               className="space-y-3"
             >
-              {authTab === 'login' && <button type="button" onClick={() => setAuthForm((prev) => ({ ...prev, email: `${prev.role}@vibeloom.test`, password: 'Admin@12345' }))} className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-left text-[11px] font-bold text-[#6C3CE9]">Use {authForm.role} test account</button>}
-              {authTab === 'register' && (
-                <input
-                  type="text"
-                  required
-                  value={authForm.name}
-                  onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
-                  placeholder="Full Name"
-                  className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]"
-                />
+              {authTab === 'login' ? (
+                <>
+                  <button type="button" onClick={() => setAuthForm((prev) => ({ ...prev, email: `${prev.role}@vibeloom.test`, password: 'Admin@12345' }))} className="rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-left text-[11px] font-bold text-[#6C3CE9]">Use {authForm.role} test account</button>
+                  <input type="email" required value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="Email address" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                  <input type="password" required value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="Password" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                </>
+              ) : authForm.role === 'admin' ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">Administrator accounts are provisioned by the platform owner. Public admin registration is not enabled by the backend.</div>
+              ) : (
+                <>
+                  <input type="text" required value={authForm.name} onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })} placeholder={authForm.role === 'vendor' ? 'Owner full name' : 'Full name'} className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                  <input type="tel" required value={authForm.phone} onChange={(e) => setAuthForm({ ...authForm, phone: e.target.value })} placeholder="Phone number" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                  {authForm.role === 'vendor' && <>
+                    <input type="text" required value={authForm.businessName} onChange={(e) => setAuthForm({ ...authForm, businessName: e.target.value })} placeholder="Store / business name" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                    <input type="text" required value={authForm.address} onChange={(e) => setAuthForm({ ...authForm, address: e.target.value })} placeholder="Street address" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="text" required value={authForm.city} onChange={(e) => setAuthForm({ ...authForm, city: e.target.value })} placeholder="City" className="min-w-0 px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                      <input type="text" required value={authForm.state} onChange={(e) => setAuthForm({ ...authForm, state: e.target.value })} placeholder="State" className="min-w-0 px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <input type="text" required value={authForm.postalCode} onChange={(e) => setAuthForm({ ...authForm, postalCode: e.target.value })} placeholder="Postal code" className="min-w-0 px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                      <input type="text" value={authForm.taxNumber} onChange={(e) => setAuthForm({ ...authForm, taxNumber: e.target.value })} placeholder="Tax number (optional)" className="min-w-0 px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                    </div>
+                  </>}
+                  <input type="email" required value={authForm.email} onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })} placeholder="Email address" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                  <input type="password" required value={authForm.password} onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })} placeholder="Password" className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]" />
+                </>
               )}
-              <input
-                type="email"
-                required
-                value={authForm.email}
-                onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
-                placeholder="Email Address"
-                className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]"
-              />
-              <input
-                type="password"
-                required
-                value={authForm.password}
-                onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
-                placeholder="Password"
-                className="w-full px-3 py-2.5 rounded-xl border border-purple-200 bg-[#FAF9FC]"
-              />
               {apiError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{apiError}</p>}
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-[#6C3CE9] text-white font-extrabold text-sm"
-              >
-                {authTab === 'login' ? 'Sign In' : 'Create Account'}
-              </button>
+              {!(authTab === 'register' && authForm.role === 'admin') && <button type="submit" className="w-full py-2.5 rounded-xl bg-[#6C3CE9] text-white font-extrabold text-sm">{authTab === 'login' ? 'Sign In' : authForm.role === 'vendor' ? 'Submit vendor application' : 'Create customer account'}</button>}
             </form>
+            </div>
           </div>
         </div>
       )}

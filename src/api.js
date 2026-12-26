@@ -1,4 +1,5 @@
-const API_ORIGIN = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_ORIGIN || 'https://vibeloom-api.onrender.com').replace(/\/+$/, '');
+const CONFIGURED_API_ORIGIN = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_ORIGIN || 'https://vibeloom-api.onrender.com').replace(/\/+$/, '');
+const API_ORIGIN = import.meta.env.DEV ? '' : CONFIGURED_API_ORIGIN;
 const API_PREFIX = '/api/v1';
 const TOKEN_KEY = 'vibeloom.api.token';
 const USER_KEY = 'vibeloom.api.user';
